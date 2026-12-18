@@ -5,7 +5,7 @@ import { clientIp, overLimit, recordEvent, sameOrigin } from "@/lib/auth";
 import { availableSizes, findVariant, variantAvailable } from "@/lib/variants";
 import { normalizePhone } from "@/lib/phone";
 import { sendText } from "@/lib/whatsapp";
-import { newRef } from "@/lib/orders";
+import { newRef, orderLink, orderMessage } from "@/lib/orders";
 
 export const runtime = "nodejs";
 
@@ -114,16 +114,16 @@ export async function POST(req: NextRequest) {
   if (!ref) return bad("We couldn't save your order. Please try again.", 500);
   await recordEvent([ipKey]);
 
+  // The order's own page; as the first link in a WhatsApp message it shows as a branded order card.
+  const link = orderLink(process.env.PUBLIC_SITE_URL || req.nextUrl.origin, tenant, ref);
+  const details = { store: tenant.name, ref, link, lines, total, name, fulfilment, area, address, note } as const;
+
   // Tell the shop (best effort; the customer can also send it on WhatsApp from the success screen).
   if (tenant.wa_phone_number_id) {
-    const msg =
-      `🛍️ New website order ${ref}\n` +
-      lines.map((l) => `• ${l.qty}× ${l.name} (${l.color}${l.size ? `, ${l.size}` : ""}) ${money(l.price * l.qty)}`).join("\n") +
-      `\nTotal ${money(total)}\n${name} · +${phone}\n${fulfilment === "delivery" ? `Deliver: ${area}${address ? `, ${address}` : ""}` : "Pickup"}` +
-      `${note ? `\nNote: ${note}` : ""}\n\nReply "confirm ${ref}" or "cancel ${ref}".`;
+    const msg = orderMessage({ ...details, phone, forOwner: true });
     const owners = await ownerPhones(tenant.id);
     await Promise.all(owners.map((o) => sendText(tenant.wa_phone_number_id!, o, msg).catch(() => {})));
   }
 
-  return NextResponse.json({ ref, total, lines, demo: false });
+  return NextResponse.json({ ref, total, lines, link, waText: orderMessage(details), demo: false });
 }

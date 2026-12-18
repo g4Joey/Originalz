@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { db, money, type Hours, type Product } from "@/lib/db";
-import { orderItemsText, orderRef } from "@/lib/orders";
+import { orderItems, orderRef, withImages } from "@/lib/orders";
 import { can, getAdmin, getSession, permissionsFor } from "@/lib/auth";
 import { listChanges } from "@/lib/changes";
 import { toCard } from "@/lib/cards";
@@ -13,7 +13,8 @@ import { LogoMark } from "@/components/Logo";
 
 export const dynamic = "force-dynamic";
 
-export default async function AdminPage() {
+export default async function AdminPage({ searchParams }: { searchParams: Promise<{ order?: string }> }) {
+  const focusOrder = String((await searchParams).order ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
   if (!process.env.SUPABASE_URL || !process.env.SESSION_SECRET) {
     return (
       <main className="admin-login">
@@ -33,7 +34,7 @@ export default async function AdminPage() {
   if (!s) {
     // A platform admin with no stores yet goes to the console to create one.
     const me = await getAdmin();
-    redirect(me?.role === "superadmin" ? "/platform" : "/admin/login");
+    redirect(me?.role === "superadmin" ? "/platform" : focusOrder ? `/admin/login?order=${focusOrder}` : "/admin/login");
   }
   const t = s.tenant;
   const isSuper = s.admin.role === "superadmin";
@@ -42,17 +43,20 @@ export default async function AdminPage() {
     db().from("products").select("*").eq("tenant_id", t.id).order("created_at", { ascending: false }).limit(500),
     listChanges(t, 60),
     db().from("admins").select("id, name, email, phone, role, created_at").eq("tenant_id", t.id).order("created_at"),
-    db().from("orders").select("*, products(name)").eq("tenant_id", t.id).order("created_at", { ascending: false }).limit(80),
+    db().from("orders").select("*, products(name, price)").eq("tenant_id", t.id).order("created_at", { ascending: false }).limit(80),
     db().from("hours").select("*").eq("tenant_id", t.id),
     db().from("owner_numbers").select("phone, name").eq("tenant_id", t.id),
     isSuper ? db().from("tenants").select("id, name, slug, status").order("name") : Promise.resolve({ data: [] }),
   ]);
 
+
+  const list = (rows ?? []) as Product[];
+  const byId = new Map(list.map((p) => [p.id, p]));
   const orders = (orderRows ?? []).map((o) => ({
     id: o.id as string,
     ref: orderRef(o),
-    items: orderItemsText(o),
-    total: o.total != null ? money(Number(o.total)) : "",
+    lines: withImages(t, orderItems(o), byId, 160),
+    total: money(o.total != null ? Number(o.total) : orderItems(o).reduce((n, l) => n + l.price * l.qty, 0)),
     customer: o.customer_name as string,
     phone: o.customer_phone as string,
     channel: o.channel as string,
@@ -61,8 +65,6 @@ export default async function AdminPage() {
     status: o.status as "pending" | "confirmed" | "cancelled",
     created_at: o.created_at as string,
   }));
-
-  const list = (rows ?? []) as Product[];
   const products = list.map((p) => ({ ...toCard(t, p), visible: p.visible, edit: toEditor(p) }));
   const counts = new Map<string, number>();
   for (const p of list) counts.set(p.category.toLowerCase(), (counts.get(p.category.toLowerCase()) ?? 0) + 1);
@@ -88,6 +90,7 @@ export default async function AdminPage() {
       me={{ id: s.admin.id, name: s.admin.name, role: s.admin.role, perms: permissionsFor(s.admin) }}
       products={products}
       orders={orders}
+      focusOrder={focusOrder}
       sections={normalizeSections(t.sections).map((x) => ({ ...x, ...SECTION_DEFS.find((d) => d.id === x.id)! }))}
       types={types}
       brands={[...new Set(list.map((p) => p.brand).filter(Boolean))]}

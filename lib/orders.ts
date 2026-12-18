@@ -1,4 +1,6 @@
 import { randomInt } from "node:crypto";
+import { db, money, type Product, type Tenant } from "./db";
+import { findVariant, sized, variantImages, variantsOf } from "./variants";
 
 const REF_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // no 0/O, 1/I/L
 
@@ -15,4 +17,77 @@ export function orderItemsText(o: { items?: unknown; size?: string; color?: stri
   const items = Array.isArray(o.items) ? (o.items as OrderItem[]) : [];
   if (items.length) return items.map((l) => `${l.qty}× ${l.name} (${l.color}${l.size ? `, ${l.size}` : ""})`).join("; ");
   return `${o.qty ?? 1}× ${o.products?.name ?? "item"}${o.color ? ` (${o.color}${o.size ? `, ${o.size}` : ""})` : o.size ? ` (${o.size})` : ""}`;
+}
+
+// ---------------------------------------------------------------- order pages, previews and messages
+
+export type OrderLine = OrderItem & { image: string | null };
+
+/** Order items from a row (falls back to the old single-item columns). */
+export function orderItems(o: { items?: unknown; product_id?: string | null; size?: string; color?: string; qty?: number; products?: { name?: string; price?: number } | null }): OrderItem[] {
+  const items = Array.isArray(o.items) ? (o.items as OrderItem[]) : [];
+  if (items.length) return items;
+  return [{ product_id: o.product_id ?? "", variant_id: "", name: o.products?.name ?? "Item", color: o.color ?? "", size: o.size ?? "", qty: o.qty ?? 1, price: Number(o.products?.price ?? 0) }];
+}
+
+/** Adds a small photo of the ordered colour to each line, using products already loaded. */
+export function withImages(t: Tenant, items: OrderItem[], byId: Map<string, Product>, width = 240): OrderLine[] {
+  return items.map((l) => {
+    const p = byId.get(l.product_id);
+    if (!p) return { ...l, image: null };
+    const v = findVariant(p, l.variant_id) ?? variantsOf(p)[0];
+    const url = v ? variantImages(t, p, v)[0]?.url : undefined;
+    return { ...l, image: url ? sized(url, width) : null };
+  });
+}
+
+/** Loads the products an order refers to (hidden ones too, so old orders keep their photos). */
+export async function loadOrderLines(t: Tenant, items: OrderItem[], width = 240): Promise<OrderLine[]> {
+  const ids = [...new Set(items.map((l) => l.product_id).filter((id) => /^[0-9a-f-]{36}$/i.test(id)))];
+  const { data } = ids.length ? await db().from("products").select("*").eq("tenant_id", t.id).in("id", ids) : { data: [] };
+  return withImages(t, items, new Map(((data ?? []) as Product[]).map((p) => [p.id, p])), width);
+}
+
+export type PublicOrder = { ref: string; status: "pending" | "confirmed" | "cancelled"; created_at: string; fulfilment: string; total: number; lines: OrderLine[] };
+
+/** An order as the public order page shows it: items and status only, never the customer's details. */
+export async function getPublicOrder(t: Tenant, ref: string, width = 240): Promise<PublicOrder | null> {
+  const r = ref.toUpperCase();
+  if (!/^[A-Z2-9]{6}$/.test(r)) return null;
+  const { data: o } = await db().from("orders")
+    .select("ref, status, created_at, fulfilment, total, items, product_id, size, color, qty, products(name, price)")
+    .eq("tenant_id", t.id).eq("ref", r).maybeSingle();
+  if (!o) return null;
+  const items = orderItems(o as never);
+  const lines = await loadOrderLines(t, items, width);
+  const total = o.total != null ? Number(o.total) : items.reduce((n, l) => n + l.price * l.qty, 0);
+  return { ref: r, status: o.status, created_at: o.created_at, fulfilment: o.fulfilment === "delivery" ? "Delivery" : "Pickup", total, lines };
+}
+
+/** Public link to an order. The first link in a WhatsApp message becomes its preview card. */
+export const orderLink = (origin: string, t: Pick<Tenant, "slug">, ref: string) => `${origin.replace(/\/$/, "")}/${t.slug}/order/${ref}`;
+
+/**
+ * The order as a WhatsApp message (*bold* is WhatsApp formatting). The link goes first so
+ * WhatsApp shows the branded order card above the text.
+ */
+export function orderMessage(opts: {
+  store: string; ref: string; link: string; lines: OrderItem[]; total: number;
+  name: string; phone?: string; fulfilment: "delivery" | "pickup"; area?: string; address?: string; note?: string; forOwner?: boolean;
+}): string {
+  const items = opts.lines.map((l) => `▪️ ${l.qty}× *${l.name}*\n     ${[l.color, l.size && `size ${l.size}`].filter(Boolean).join(" · ")} — ${money(l.price * l.qty)}`).join("\n");
+  const where = opts.fulfilment === "delivery" ? `🚚 Delivery · ${[opts.area, opts.address].filter(Boolean).join(", ")}` : "🏬 Pickup";
+  return [
+    `🛍️ *${opts.store.toUpperCase()} · ORDER ${opts.ref}*`,
+    opts.link,
+    "",
+    items,
+    "",
+    `*Total: ${money(opts.total)}*`,
+    `👤 ${opts.name}${opts.phone ? ` · +${opts.phone}` : ""}`,
+    where,
+    opts.note ? `📝 ${opts.note}` : "",
+    "",
+    opts.forOwner ? `Reply "confirm ${opts.ref}" or "cancel ${opts.ref}".` : "Please confirm my order. Thank you!",
+  ].filter((x, i, a) => x !== "" || (a[i - 1] !== "" && i > 0)).join("\n").trim();
 }

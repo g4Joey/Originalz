@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 
-export default function LoginForm() {
+export default function LoginForm({ order = "" }: { order?: string }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -19,7 +19,7 @@ export default function LoginForm() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Couldn't log in. Try again.");
-      window.location.assign(data.next === "/platform" ? "/platform" : "/admin");
+      window.location.assign(data.next === "/platform" ? "/platform" : order ? `/admin?order=${order}` : "/admin");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't log in. Check your connection and try again.");
       setBusy(false);

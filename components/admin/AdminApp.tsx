@@ -10,7 +10,8 @@ import type { Act, ActResult, AdminProduct, EditorData, HourRow, Settings, Team,
 type Section = { id: string; visible: boolean; label: string; hint: string };
 type Change = { id: number; action: string; undone: boolean; created_at: string; who: string };
 type Tab = "assistant" | "orders" | "products" | "types" | "homepage" | "settings" | "team" | "activity";
-type Order = { id: string; ref: string; items: string; total: string; customer: string; phone: string; channel: string; fulfilment: string; notes: string; status: "pending" | "confirmed" | "cancelled"; created_at: string };
+type OrderLine = { product_id: string; name: string; color: string; size: string; qty: number; price: number; image: string | null };
+type Order = { id: string; ref: string; lines: OrderLine[]; total: string; customer: string; phone: string; channel: string; fulfilment: string; notes: string; status: "pending" | "confirmed" | "cancelled"; created_at: string };
 type Toast = { id: number; text: string; undo?: boolean; error?: boolean };
 type ChatMsg = { role: "user" | "assistant"; text: string; photos?: string[]; failed?: boolean };
 type Pending = { key: string; preview: string; id?: number; error?: string };
@@ -34,11 +35,12 @@ const ROLE_NAME: Record<string, string> = { superadmin: "Platform admin", owner:
 
 const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
-export default function AdminApp({ store, me, products, orders, sections, types, brands, settings, hours, team, stores, changes }: {
+export default function AdminApp({ store, me, products, orders, focusOrder, sections, types, brands, settings, hours, team, stores, changes }: {
   store: { id: string; name: string; slug: string; status: string; currency: string };
   me: { id: string; name: string; role: string; perms: string[] };
   products: AdminProduct[];
   orders: Order[];
+  focusOrder?: string;
   sections: Section[];
   types: TypeRow[];
   brands: string[];
@@ -50,7 +52,7 @@ export default function AdminApp({ store, me, products, orders, sections, types,
 }) {
   const router = useRouter();
   const tabs = TABS.filter((t) => !t.need || me.perms.includes(t.need));
-  const [tab, setTab] = useState<Tab>(tabs[0]?.id ?? "activity");
+  const [tab, setTab] = useState<Tab>(focusOrder && tabs.some((t) => t.id === "orders") ? "orders" : tabs[0]?.id ?? "activity");
   const canUndo = me.perms.includes("settings");
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [busyAction, setBusyAction] = useState("");
@@ -174,7 +176,7 @@ export default function AdminApp({ store, me, products, orders, sections, types,
       <main className="admin-main">
         {/* The assistant stays mounted so the conversation survives switching tabs. */}
         {me.perms.includes("assistant") && <div hidden={tab !== "assistant"}><Assistant store={store} onChanged={() => router.refresh()} /></div>}
-        {tab === "orders" && <Orders orders={orders} busy={busyAction} act={act} />}
+        {tab === "orders" && <Orders orders={orders} busy={busyAction} act={act} focus={focusOrder} slug={store.slug} currency={store.currency} />}
         {tab === "products" && <Products products={products} types={types} brands={brands} currency={store.currency} busy={busyAction} act={act} superadmin={me.role === "superadmin"} />}
         {tab === "types" && <Types types={types} busy={busyAction} act={act} />}
         {tab === "homepage" && <Homepage sections={sections} busy={busyAction} act={act} slug={store.slug} />}
@@ -483,9 +485,17 @@ function Homepage({ sections, busy, act, slug }: {
 }
 
 // ---------------------------------------------------------------- Orders
-function Orders({ orders, busy, act }: { orders: Order[]; busy: string; act: Act }) {
-  const [filter, setFilter] = useState<"pending" | "all">("pending");
+function Orders({ orders, busy, act, focus, slug, currency }: { orders: Order[]; busy: string; act: Act; focus?: string; slug: string; currency: string }) {
+  const focused = focus ? orders.find((o) => o.ref === focus) : undefined;
+  const [filter, setFilter] = useState<"pending" | "all">(focused && focused.status !== "pending" ? "all" : "pending");
   const shown = filter === "pending" ? orders.filter((o) => o.status === "pending") : orders;
+  const fmt = (n: number) => `${currency}${n.toLocaleString("en-GH")}`;
+
+  // Opened from an order link (/admin?order=REF): bring that order into view.
+  useEffect(() => {
+    if (focused) document.getElementById(`order-${focused.ref}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [focused]);
+
   return (
     <section aria-label="Orders">
       <div className="admin-head">
@@ -496,19 +506,41 @@ function Orders({ orders, busy, act }: { orders: Order[]; busy: string; act: Act
         </div>
       </div>
       <p className="muted">Orders from the website and from chat. Confirming tells the customer on WhatsApp; stock doesn&apos;t change automatically.</p>
+      {focus && !focused && <p className="form-error">Order {focus} wasn&apos;t found in this store.</p>}
       {shown.length ? (
         <ul className="order-list">
           {shown.map((o) => {
             const wa = `https://wa.me/${o.phone}?text=${encodeURIComponent(`Hi ${o.customer}! About your order ${o.ref}: `)}`;
+            const count = o.lines.reduce((n, l) => n + l.qty, 0);
             return (
-              <li key={o.id} className={`order-card is-${o.status}`}>
+              <li key={o.id} id={`order-${o.ref}`} className={`order-card is-${o.status}${focused?.id === o.id ? " is-focus" : ""}`}>
                 <div className="order-top">
                   <strong className="order-ref">{o.ref}</strong>
                   <span className={`status status-${o.status}`}>{o.status === "pending" ? "New" : o.status}</span>
-                  <span className="muted small">{o.channel} · {when(o.created_at)}</span>
+                  <span className="muted small">{o.channel} · {when(o.created_at)} · {count} item{count === 1 ? "" : "s"}</span>
+                  <a className="order-link" href={`/${slug}/order/${o.ref}`} target="_blank" rel="noopener noreferrer">Order page ↗</a>
                 </div>
-                <p className="order-items">{o.items}{o.total && <> · <strong>{o.total}</strong></>}</p>
-                <p className="muted small">{o.customer} · <a href={wa} target="_blank" rel="noopener noreferrer">+{o.phone}</a> · {o.fulfilment}</p>
+                <ul className="order-lines">
+                  {o.lines.map((l, k) => (
+                    <li key={k} className="order-line">
+                      <span className="order-line-thumb">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        {l.image ? <img src={l.image} alt="" loading="lazy" /> : <span aria-hidden="true">👟</span>}
+                      </span>
+                      <span className="order-line-info">
+                        <strong>{l.name}</strong>
+                        <span className="muted">{[l.color, l.size && `Size ${l.size}`, `Qty ${l.qty}`].filter(Boolean).join(" · ")}</span>
+                      </span>
+                      <span className="order-line-price">{fmt(l.price * l.qty)}</span>
+                    </li>
+                  ))}
+                </ul>
+                <div className="order-total"><span className="muted">Total</span><strong>{o.total}</strong></div>
+                <div className="order-meta">
+                  <span>👤 {o.customer}</span>
+                  <a href={wa} target="_blank" rel="noopener noreferrer">💬 +{o.phone}</a>
+                  <span>{o.fulfilment.startsWith("Delivery") ? "🚚" : "🏬"} {o.fulfilment}</span>
+                </div>
                 {o.notes && <p className="small">“{o.notes}”</p>}
                 {o.status === "pending" && (
                   <div className="row-actions">

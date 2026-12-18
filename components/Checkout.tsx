@@ -6,7 +6,7 @@ import { cartCount, cartTotal, clearCart, lineKey, MAX_QTY, setQty, removeLine, 
 import { normalizePhone } from "@/lib/phone";
 import { BagIcon, ChatIcon } from "./StoreHeader";
 
-type Placed = { ref: string; total: number; lines: { name: string; color: string; size: string; qty: number; price: number }[]; demo: boolean };
+type Placed = { ref: string; total: number; lines: { name: string; color: string; size: string; qty: number; price: number }[]; demo: boolean; link?: string; waText?: string };
 
 export default function Checkout({ slug, storeName, currency, wa, deliveryInfo, address, demo }: {
   slug: string; storeName: string; currency: string; wa: string | null; deliveryInfo: string; address: string; demo: boolean;
@@ -71,7 +71,8 @@ export default function Checkout({ slug, storeName, currency, wa, deliveryInfo, 
   // ----- order placed -----
   if (placed) {
     const summary = placed.lines.map((l) => `• ${l.qty}× ${l.name} (${l.color}${l.size ? `, size ${l.size}` : ""}) — ${fmt(l.price * l.qty)}`).join("\n");
-    const msg = `Hi ${storeName}! I just placed order ${placed.ref} on your website:\n${summary}\nTotal: ${fmt(placed.total)}\nName: ${form.name}\n${form.fulfilment === "delivery" ? `Deliver to: ${form.area}${form.address ? `, ${form.address}` : ""}` : "I'll pick up"}`;
+    // Live orders come with a ready message that opens with the order's link (WhatsApp shows it as an order card).
+    const msg = placed.waText ?? `Hi ${storeName}! I just placed order ${placed.ref} on your website:\n${summary}\nTotal: ${fmt(placed.total)}\nName: ${form.name}\n${form.fulfilment === "delivery" ? `Deliver to: ${form.area}${form.address ? `, ${form.address}` : ""}` : "I'll pick up"}`;
     return (
       <section className="placed" aria-labelledby="placed-title">
         <div className="placed-mark" aria-hidden="true">✓</div>
