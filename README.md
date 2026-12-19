@@ -79,6 +79,7 @@ The owner can say *"turn on official brand images"*, *"links only"* or *"turn of
 3. Business Settings → System User → generate a permanent token (`whatsapp_business_messaging`, `whatsapp_business_management`) → `WHATSAPP_TOKEN`.
 4. App settings → Basic → App secret → `WHATSAPP_APP_SECRET`.
 5. After deploying: Webhook URL `https://YOUR-DOMAIN/api/whatsapp`, verify token = `WHATSAPP_VERIFY_TOKEN`, then subscribe to **messages**.
+6. Optional, so order confirmations reach customers who never messaged you: WhatsApp Manager → Message templates → create a **Utility** template, e.g. named `order_update`, body `Hi {{1}}, your {{2}} order {{3}} is {{4}}. Details: {{5}}`. Once Meta approves it, set `WA_ORDER_TEMPLATE=order_update` (and `WA_TEMPLATE_LANG` if it isn't `en`). Without it, a confirmation only sends automatically to customers who messaged the shop in the last 24 hours; the admin's "Tell customer" button always works from your own WhatsApp.
 
 ### 3. Anthropic
 Create an API key at console.anthropic.com → `ANTHROPIC_API_KEY`. **Turn on web search** for your organisation in the Console, because official brand matching needs it. Web search is billed per search on top of normal usage, and each match uses up to 3 searches.

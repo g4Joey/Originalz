@@ -14,7 +14,7 @@ export function verifySignature(rawBody: string, header: string | null): boolean
 }
 
 /** Send a plain text reply. Free-form text only works inside the 24-hour customer service window. */
-export async function sendText(phoneNumberId: string, to: string, text: string) {
+export async function sendText(phoneNumberId: string, to: string, text: string): Promise<boolean> {
   const res = await fetch(`${GRAPH()}/${phoneNumberId}/messages`, {
     method: "POST",
     headers: { ...auth(), "Content-Type": "application/json" },
@@ -26,6 +26,30 @@ export async function sendText(phoneNumberId: string, to: string, text: string) 
     }),
   });
   if (!res.ok) console.error("WhatsApp send failed", res.status, await res.text());
+  return res.ok;
+}
+
+/**
+ * Send an approved message template (works outside the 24-hour window).
+ * `params` fill the template body's {{1}}, {{2}}, ... in order.
+ */
+export async function sendTemplate(phoneNumberId: string, to: string, name: string, lang: string, params: string[]): Promise<boolean> {
+  const res = await fetch(`${GRAPH()}/${phoneNumberId}/messages`, {
+    method: "POST",
+    headers: { ...auth(), "Content-Type": "application/json" },
+    body: JSON.stringify({
+      messaging_product: "whatsapp",
+      to,
+      type: "template",
+      template: {
+        name,
+        language: { code: lang },
+        components: [{ type: "body", parameters: params.map((text) => ({ type: "text", text: text.slice(0, 200) || "-" })) }],
+      },
+    }),
+  });
+  if (!res.ok) console.error("WhatsApp template send failed", res.status, await res.text());
+  return res.ok;
 }
 
 /** Send an image by public URL with a caption. */

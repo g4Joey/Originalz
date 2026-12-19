@@ -11,7 +11,7 @@ type Section = { id: string; visible: boolean; label: string; hint: string };
 type Change = { id: number; action: string; undone: boolean; created_at: string; who: string };
 type Tab = "assistant" | "orders" | "products" | "types" | "homepage" | "settings" | "team" | "activity";
 type OrderLine = { product_id: string; name: string; color: string; size: string; qty: number; price: number; image: string | null };
-type Order = { id: string; ref: string; lines: OrderLine[]; total: string; customer: string; phone: string; channel: string; fulfilment: string; notes: string; status: "pending" | "confirmed" | "cancelled"; created_at: string };
+type Order = { id: string; ref: string; lines: OrderLine[]; total: string; customer: string; phone: string; channel: string; fulfilment: string; notes: string; status: "pending" | "confirmed" | "cancelled"; created_at: string; notify: string };
 type Sales = { monthTotal: number; monthCount: number; allTotal: number; allCount: number; waitingTotal: number; waitingCount: number };
 type Toast = { id: number; text: string; undo?: boolean; error?: boolean };
 type ChatMsg = { role: "user" | "assistant"; text: string; photos?: string[]; failed?: boolean };
@@ -569,6 +569,11 @@ function Orders({ orders, sales, products, busy, act, focus, slug, currency }: {
                   <span>{o.fulfilment.startsWith("Delivery") ? "🚚" : "🏬"} {o.fulfilment}</span>
                 </div>
                 {o.notes && <p className="small">“{o.notes}”</p>}
+                {o.notify && (
+                  <a className={`btn btn-sm tell-btn${o.status === "confirmed" ? " is-confirmed" : ""}`} href={`https://wa.me/${o.phone}?text=${encodeURIComponent(o.notify)}`} target="_blank" rel="noopener noreferrer">
+                    💬 Tell customer it&apos;s {o.status === "confirmed" ? "confirmed" : "cancelled"}
+                  </a>
+                )}
                 {o.status === "pending" && (
                   <div className="row-actions">
                     <button type="button" className="btn btn-accent btn-sm" disabled={!!busy} onClick={() => act({ type: "order_status", orderId: o.id, status: "confirmed" }, `o-${o.id}`)}>Confirm</button>

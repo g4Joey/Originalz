@@ -1088,3 +1088,6 @@ div.hero-slide { display: grid; place-items: center; }
 .record-foot strong { font-size: 1.15rem; margin-left: 6px; }
 .co-wa-note { display: flex; gap: 8px; align-items: flex-start; margin: 0; padding: 10px 12px; border-radius: 12px; background: #e9f9ef; color: #0f5132; font-size: 0.9rem; font-weight: 600; }
 .co-wa-note svg { flex: none; margin-top: 2px; }
+.tell-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; margin-top: 4px; border: 1.5px solid var(--line); background: var(--white); color: var(--ink); font-weight: 700; text-decoration: none; }
+.tell-btn.is-confirmed { background: #25d366; border-color: #25d366; color: #fff; }
+@media (max-width: 599px) { .tell-btn { width: 100%; } }

@@ -67,7 +67,7 @@ async function handleMessage(phoneNumberId: string, msg: any) {
   if (!tenant) return console.warn("No tenant for phone_number_id", phoneNumberId);
 
   const from = digits(msg.from);
-  const reply = (text: string) => sendText(phoneNumberId, from, text);
+  const reply = async (text: string) => { await sendText(phoneNumberId, from, text); };
 
   if (await isOwner(tenant.id, from)) {
     await handleOwner(tenant, from, msg, reply);

@@ -1,7 +1,8 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { db, money, type Hours, type Product } from "@/lib/db";
-import { orderItems, orderRef, salesSummary, withImages } from "@/lib/orders";
+import { customerUpdateMessage, orderItems, orderLink, orderRef, salesSummary, withImages } from "@/lib/orders";
+import { headers } from "next/headers";
 import { businessMonthStart } from "@/lib/validate";
 import { can, getAdmin, getSession, permissionsFor } from "@/lib/auth";
 import { listChanges } from "@/lib/changes";
@@ -57,6 +58,9 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
 
   const list = (rows ?? []) as Product[];
   const byId = new Map(list.map((p) => [p.id, p]));
+  // Site address for order links in "Tell customer" messages.
+  const h = await headers();
+  const origin = process.env.PUBLIC_SITE_URL || `${h.get("x-forwarded-proto") ?? "https"}://${h.get("host") ?? "localhost:3000"}`;
   const orders = (orderRows ?? []).map((o) => ({
     id: o.id as string,
     ref: orderRef(o),
@@ -69,6 +73,14 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
     notes: (o.notes as string) || "",
     status: o.status as "pending" | "confirmed" | "cancelled",
     created_at: o.created_at as string,
+    // Ready-made WhatsApp message for the owner to send from their own phone.
+    notify: o.customer_phone && (o.status === "confirmed" || o.status === "cancelled")
+      ? customerUpdateMessage({
+          store: t.name, ref: orderRef(o), status: o.status, name: o.customer_name ?? "", lines: orderItems(o),
+          total: o.total != null ? Number(o.total) : orderItems(o).reduce((n, l) => n + l.price * l.qty, 0),
+          fulfilment: o.fulfilment, link: orderLink(origin, t, orderRef(o)),
+        })
+      : "",
   }));
   const products = list.map((p) => ({ ...toCard(t, p), visible: p.visible, edit: toEditor(p) }));
   const counts = new Map<string, number>();

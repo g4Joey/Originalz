@@ -9,12 +9,12 @@ import {
 } from "./db";
 import { logChange, refreshSite } from "./changes";
 import type { Tool } from "./ai";
-import { sendImage, sendText } from "./whatsapp";
+import { sendImage, sendTemplate, sendText } from "./whatsapp";
 import { findOfficialMatch, matchFromLink, type OfficialMatch } from "./officialMedia";
 import { fmtTime, hhmm, list, price, text } from "./validate";
 import { CATEGORY_ORDER } from "./catalog";
 import { availableSizes, cleanVariants, variantAvailable, variantsOf, type Variant } from "./variants";
-import { orderItemsText, orderRef } from "./orders";
+import { customerUpdateMessage, orderItems, orderItemsText, orderRef, siteOrderLink } from "./orders";
 import { isAudience } from "./audience";
 import { isSectionId, moveSection, normalizeSections, sectionLabel, SECTION_DEFS, SECTION_IDS } from "./sections";
 
@@ -112,14 +112,30 @@ export async function setOrderStatus(ctx: OwnerCtx, o: Record<string, any>, stat
   const { error } = await db().from("orders").update({ status }).eq("id", o.id).eq("tenant_id", t.id);
   if (error) throw new Error("Couldn't update the order.");
   await logChange(t, ctx.actor, `Order ${ref} ${status}`, "orders", o.id, before, { ...before, status });
-  if (t.wa_phone_number_id && o.customer_phone) {
-    const item = orderItemsText(o);
-    const msg = status === "confirmed"
-      ? `✅ ${t.name}: your order ${ref} (${item}) is confirmed! We'll be in touch about ${o.fulfilment === "delivery" ? "delivery" : "pickup"} and payment.`
-      : `Sorry, ${t.name} couldn't fulfil your order ${ref} (${item}). Reply here and we'll help you find something else.`;
-    await sendText(t.wa_phone_number_id, o.customer_phone, msg).catch(() => {});
-  }
-  return `Order ${ref} ${status}.`;
+  const told = await notifyCustomer(t, o, ref, status);
+  if (!o.customer_phone) return `Order ${ref} ${status}.`;
+  return told
+    ? `Order ${ref} ${status}. The customer was told on WhatsApp.`
+    : `Order ${ref} ${status}. Tap "Tell customer" on the order to send them the message.`;
+}
+
+/**
+ * Tells the customer on WhatsApp, if the store's WhatsApp is connected. Plain text only reaches
+ * customers who messaged the shop in the last 24 hours; otherwise the approved template in
+ * WA_ORDER_TEMPLATE is used (body: {{1}} name, {{2}} store, {{3}} ref, {{4}} status, {{5}} link).
+ */
+async function notifyCustomer(t: Tenant, o: Record<string, any>, ref: string, status: "confirmed" | "cancelled"): Promise<boolean> {
+  if (!t.wa_phone_number_id || !o.customer_phone) return false;
+  const items = orderItems(o);
+  const total = o.total != null ? Number(o.total) : items.reduce((n, l) => n + l.price * l.qty, 0);
+  const link = siteOrderLink(t, ref);
+  const msg = customerUpdateMessage({ store: t.name, ref, status, name: o.customer_name ?? "", lines: items, total, fulfilment: o.fulfilment, link });
+  if (await sendText(t.wa_phone_number_id, o.customer_phone, msg).catch(() => false)) return true;
+  const tpl = process.env.WA_ORDER_TEMPLATE;
+  if (!tpl) return false;
+  const first = String(o.customer_name ?? "").trim().split(/\s+/)[0] || "there";
+  return sendTemplate(t.wa_phone_number_id, o.customer_phone, tpl, process.env.WA_TEMPLATE_LANG || "en",
+    [first, t.name, ref, status, link ?? ""]).catch(() => false);
 }
 
 /** The product's colours as a real list (an item without colours becomes one colour first). */

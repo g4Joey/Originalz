@@ -92,6 +92,39 @@ export function orderMessage(opts: {
   ].filter((x, i, a) => x !== "" || (a[i - 1] !== "" && i > 0)).join("\n").trim();
 }
 
+/** The message that tells a customer their order was confirmed or cancelled. */
+export function customerUpdateMessage(opts: {
+  store: string; ref: string; status: "confirmed" | "cancelled"; name: string; lines: OrderItem[]; total: number;
+  fulfilment: string; link?: string;
+}): string {
+  const first = (opts.name || "").trim().split(/\s+/)[0];
+  const hi = first && !/customer$/i.test(opts.name) ? `Hi ${first}! ` : "Hi! ";
+  if (opts.status === "cancelled") {
+    return [
+      `${hi}Sorry, *${opts.store}* can't fulfil your order *${opts.ref}* this time.`,
+      "Reply here and we'll help you find something similar. 🙏",
+    ].join("\n");
+  }
+  const items = opts.lines.map((l) => `▪️ ${l.qty}× ${l.name}${l.size ? ` (size ${l.size})` : ""}`).join("\n");
+  return [
+    `✅ *${opts.store.toUpperCase()} · ORDER ${opts.ref} CONFIRMED*`,
+    opts.link ?? "",
+    "",
+    `${hi}Your order is confirmed:`,
+    items,
+    `*Total: ${money(opts.total)}*`,
+    "",
+    opts.fulfilment === "delivery"
+      ? "We'll message you shortly about the delivery time and payment (Mobile Money or cash)."
+      : "We'll message you shortly about pickup and payment (Mobile Money or cash).",
+    "Thank you for shopping with us! 🙌",
+  ].filter((x, i, a) => x !== "" || (a[i - 1] !== "" && i > 0)).join("\n").trim();
+}
+
+/** Absolute order link when the site's address is known (PUBLIC_SITE_URL). */
+export const siteOrderLink = (t: Tenant, ref: string) =>
+  process.env.PUBLIC_SITE_URL ? orderLink(process.env.PUBLIC_SITE_URL, t, ref) : undefined;
+
 // ---------------------------------------------------------------- sales totals
 
 export type SalesSummary = { monthTotal: number; monthCount: number; allTotal: number; allCount: number; waitingTotal: number; waitingCount: number };
