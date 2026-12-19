@@ -59,6 +59,15 @@ export default async function StoreLayout({ children, params }: Props) {
               Brand names are used only to describe genuine products.
             </p>
           </div>
+          {/* Small, out of the way: staff only (owner, staff, platform admin). */}
+          <a className="staff-door" href="/admin" rel="nofollow" aria-label="Staff login" title="Staff login">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h8" />
+              <path d="M14 3l5 1.5v15L14 21z" />
+              <circle cx="16.2" cy="12" r="0.6" fill="currentColor" />
+            </svg>
+            <span>Staff</span>
+          </a>
         </div>
       </footer>
       {tenant.plan === "pro" && <ChatWidget slug={tenant.slug} name={tenant.name} />}

@@ -1091,3 +1091,8 @@ div.hero-slide { display: grid; place-items: center; }
 .tell-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; margin-top: 4px; border: 1.5px solid var(--line); background: var(--white); color: var(--ink); font-weight: 700; text-decoration: none; }
 .tell-btn.is-confirmed { background: #25d366; border-color: #25d366; color: #fff; }
 @media (max-width: 599px) { .tell-btn { width: 100%; } }
+
+/* Footer staff login: small and quiet so customers don't trip over it. */
+.staff-door { display: inline-flex; align-items: center; gap: 6px; justify-self: start; min-height: 44px; padding: 0 12px; border-radius: 999px; color: color-mix(in srgb, var(--paper) 55%, transparent); font-size: 0.8rem; font-weight: 600; text-decoration: none; border: 1px solid color-mix(in srgb, var(--paper) 18%, transparent); transition: color 0.18s, border-color 0.18s; }
+.staff-door:hover, .staff-door:focus-visible { color: var(--paper); border-color: color-mix(in srgb, var(--paper) 50%, transparent); }
+@media (min-width: 800px) { .footer-grid { grid-template-columns: 1fr 1.4fr auto; } }
