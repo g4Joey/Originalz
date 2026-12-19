@@ -1,7 +1,8 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { db, money, type Hours, type Product } from "@/lib/db";
-import { orderItems, orderRef, withImages } from "@/lib/orders";
+import { orderItems, orderRef, salesSummary, withImages } from "@/lib/orders";
+import { businessMonthStart } from "@/lib/validate";
 import { can, getAdmin, getSession, permissionsFor } from "@/lib/auth";
 import { listChanges } from "@/lib/changes";
 import { toCard } from "@/lib/cards";
@@ -39,7 +40,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   const t = s.tenant;
   const isSuper = s.admin.role === "superadmin";
 
-  const [{ data: rows }, changes, { data: admins }, { data: orderRows }, { data: hourRows }, { data: numbers }, { data: stores }] = await Promise.all([
+  const [{ data: rows }, changes, { data: admins }, { data: orderRows }, { data: hourRows }, { data: numbers }, { data: stores }, { data: saleRows }] = await Promise.all([
     db().from("products").select("*").eq("tenant_id", t.id).order("created_at", { ascending: false }).limit(500),
     listChanges(t, 60),
     db().from("admins").select("id, name, email, phone, role, created_at").eq("tenant_id", t.id).order("created_at"),
@@ -47,6 +48,10 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
     db().from("hours").select("*").eq("tenant_id", t.id),
     db().from("owner_numbers").select("phone, name").eq("tenant_id", t.id),
     isSuper ? db().from("tenants").select("id, name, slug, status").order("name") : Promise.resolve({ data: [] }),
+    // Light rows for the sales totals (all orders, not just the 80 shown).
+    can(s.admin, "orders")
+      ? db().from("orders").select("status, total, created_at, items, product_id, qty, products(price)").eq("tenant_id", t.id).neq("status", "cancelled").limit(10000)
+      : Promise.resolve({ data: [] }),
   ]);
 
 
@@ -90,6 +95,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
       me={{ id: s.admin.id, name: s.admin.name, role: s.admin.role, perms: permissionsFor(s.admin) }}
       products={products}
       orders={orders}
+      sales={salesSummary((saleRows ?? []) as unknown as Parameters<typeof salesSummary>[0], businessMonthStart())}
       focusOrder={focusOrder}
       sections={normalizeSections(t.sections).map((x) => ({ ...x, ...SECTION_DEFS.find((d) => d.id === x.id)! }))}
       types={types}

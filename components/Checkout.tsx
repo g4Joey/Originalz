@@ -20,7 +20,12 @@ export default function Checkout({ slug, storeName, currency, wa, deliveryInfo, 
   const [placed, setPlaced] = useState<Placed | null>(null);
   const fmt = (n: number) => `${currency}${n.toLocaleString("en-GH", { maximumFractionDigits: 2 })}`;
 
-  useEffect(() => setReady(true), []);
+  // Came from "Order on WhatsApp": same checkout (so the order is saved), then WhatsApp opens with it.
+  const [viaWa, setViaWa] = useState(false);
+  useEffect(() => {
+    setReady(true);
+    setViaWa(!!wa && new URLSearchParams(window.location.search).get("via") === "whatsapp");
+  }, [wa]);
 
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     setForm((f) => ({ ...f, [k]: e.target.value }));
@@ -61,6 +66,8 @@ export default function Checkout({ slug, storeName, currency, wa, deliveryInfo, 
       setPlaced(data as Placed);
       clearCart(slug);
       window.scrollTo({ top: 0, behavior: "smooth" });
+      // The order is saved; now hand it to WhatsApp (the success screen stays as a fallback).
+      if (viaWa && wa && !data.demo && data.waText) window.location.href = `https://wa.me/${wa}?text=${encodeURIComponent(data.waText)}`;
     } catch {
       setFailure("You seem to be offline. Check your connection and try again. Your bag is saved.");
     } finally {
@@ -128,7 +135,9 @@ export default function Checkout({ slug, storeName, currency, wa, deliveryInfo, 
 
       <form className="checkout" onSubmit={submit} noValidate aria-labelledby="co-title">
         <h2 id="co-title">Your details</h2>
-        <p className="muted small">No account or card needed. We confirm on WhatsApp, then you pay by Mobile Money or cash.</p>
+        {viaWa
+          ? <p className="co-wa-note"><ChatIcon /> Fill this in once. We save your order, then WhatsApp opens with it ready to send.</p>
+          : <p className="muted small">No account or card needed. We confirm on WhatsApp, then you pay by Mobile Money or cash.</p>}
 
         <Field id="name" label="Full name" error={errors.name}>
           <input id="co-name" autoComplete="name" value={form.name} onChange={set("name")} maxLength={60} aria-invalid={!!errors.name} aria-describedby={errors.name ? "co-name-err" : undefined} />
@@ -172,7 +181,7 @@ export default function Checkout({ slug, storeName, currency, wa, deliveryInfo, 
         <p className="fine">Delivery fee, if any, is confirmed with you before you pay.</p>
         {failure && <p className="form-error" role="alert">{failure}</p>}
         <button type="submit" className="btn btn-accent btn-lg btn-block" disabled={sending} aria-busy={sending}>
-          {sending ? "Placing order…" : `Place order · ${fmt(total)}`}
+          {viaWa && <ChatIcon />} {sending ? (viaWa ? "Saving order…" : "Placing order…") : viaWa ? `Send order on WhatsApp · ${fmt(total)}` : `Place order · ${fmt(total)}`}
         </button>
         {demo && <p className="fine">Demo store: orders aren&apos;t sent anywhere.</p>}
       </form>

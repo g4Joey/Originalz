@@ -1056,3 +1056,35 @@ div.hero-slide { display: grid; place-items: center; }
 
 /* Swipeable rows: let a finger on a card scroll sideways too (pan-y alone blocked horizontal swipes). */
 .rail .tilt, .rail-item { touch-action: pan-x pan-y; }
+
+/* ---------- Admin: sales totals + record a sale ---------- */
+.sales-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 4px 0 14px; }
+.sales-stat { display: grid; gap: 2px; padding: 14px 16px; border-radius: 16px; background: var(--white); border: 1px solid var(--line); min-width: 0; }
+.sales-stat strong { font-size: 1.35rem; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.sales-stat.is-main { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.sales-stat.is-main .muted { color: color-mix(in srgb, var(--paper) 70%, transparent); }
+.sales-label { font-size: 0.74rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; opacity: 0.75; }
+@media (max-width: 599px) {
+  .sales-strip { grid-template-columns: 1fr 1fr; }
+  .sales-stat.is-main { grid-column: 1 / -1; }
+}
+.record-open { width: 100%; min-height: 48px; margin-bottom: 10px; }
+.record-sale { display: grid; gap: 14px; padding: 18px; margin-bottom: 16px; border-radius: 18px; background: var(--white); border: 1px solid var(--line); }
+.record-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.record-head h2 { margin: 0; font-size: 1.1rem; }
+.record-hits, .record-lines { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.record-hits button { width: 100%; display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 12px; background: none; text-align: left; cursor: pointer; font: inherit; color: inherit; }
+.record-hits button:hover, .record-hits button:focus-visible { border-color: var(--ink); }
+.record-add { margin-left: auto; font-size: 1.2rem; font-weight: 700; }
+.record-line { display: grid; gap: 10px; padding: 12px; border-radius: 14px; background: var(--paper); }
+.record-line-top { display: flex; align-items: center; gap: 12px; }
+.record-line-top strong { flex: 1; min-width: 0; }
+.record-line-fields, .record-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
+.record-grid .seg { display: flex; }
+.record-grid .seg button { flex: 1; }
+.record-check { display: flex; align-items: center; gap: 10px; font-weight: 600; min-height: 44px; cursor: pointer; }
+.record-check input { width: 20px; height: 20px; accent-color: var(--accent); }
+.record-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.record-foot strong { font-size: 1.15rem; margin-left: 6px; }
+.co-wa-note { display: flex; gap: 8px; align-items: flex-start; margin: 0; padding: 10px 12px; border-radius: 12px; background: #e9f9ef; color: #0f5132; font-size: 0.9rem; font-weight: 600; }
+.co-wa-note svg { flex: none; margin-top: 2px; }

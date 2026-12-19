@@ -12,6 +12,7 @@ type Change = { id: number; action: string; undone: boolean; created_at: string;
 type Tab = "assistant" | "orders" | "products" | "types" | "homepage" | "settings" | "team" | "activity";
 type OrderLine = { product_id: string; name: string; color: string; size: string; qty: number; price: number; image: string | null };
 type Order = { id: string; ref: string; lines: OrderLine[]; total: string; customer: string; phone: string; channel: string; fulfilment: string; notes: string; status: "pending" | "confirmed" | "cancelled"; created_at: string };
+type Sales = { monthTotal: number; monthCount: number; allTotal: number; allCount: number; waitingTotal: number; waitingCount: number };
 type Toast = { id: number; text: string; undo?: boolean; error?: boolean };
 type ChatMsg = { role: "user" | "assistant"; text: string; photos?: string[]; failed?: boolean };
 type Pending = { key: string; preview: string; id?: number; error?: string };
@@ -29,17 +30,18 @@ const TABS: { id: Tab; label: string; icon: string; need?: string; group: "Sell"
 ];
 
 /** Actions "undo" can reverse (team changes and permanent deletes can't be undone). */
-const UNDOABLE = new Set(["set_stock", "set_visible", "set_featured", "product_save", "order_status", "section_visible", "section_move",
+const UNDOABLE = new Set(["order_add", "set_stock", "set_visible", "set_featured", "product_save", "order_status", "section_visible", "section_move",
   "type_add", "type_rename", "type_visible", "type_move", "type_delete", "settings_save", "hours_save"]);
 const ROLE_NAME: Record<string, string> = { superadmin: "Platform admin", owner: "Owner", staff: "Staff" };
 
 const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
-export default function AdminApp({ store, me, products, orders, focusOrder, sections, types, brands, settings, hours, team, stores, changes }: {
+export default function AdminApp({ store, me, products, orders, sales, focusOrder, sections, types, brands, settings, hours, team, stores, changes }: {
   store: { id: string; name: string; slug: string; status: string; currency: string };
   me: { id: string; name: string; role: string; perms: string[] };
   products: AdminProduct[];
   orders: Order[];
+  sales: Sales;
   focusOrder?: string;
   sections: Section[];
   types: TypeRow[];
@@ -176,7 +178,7 @@ export default function AdminApp({ store, me, products, orders, focusOrder, sect
       <main className="admin-main">
         {/* The assistant stays mounted so the conversation survives switching tabs. */}
         {me.perms.includes("assistant") && <div hidden={tab !== "assistant"}><Assistant store={store} onChanged={() => router.refresh()} /></div>}
-        {tab === "orders" && <Orders orders={orders} busy={busyAction} act={act} focus={focusOrder} slug={store.slug} currency={store.currency} />}
+        {tab === "orders" && <Orders orders={orders} sales={sales} products={products} busy={busyAction} act={act} focus={focusOrder} slug={store.slug} currency={store.currency} />}
         {tab === "products" && <Products products={products} types={types} brands={brands} currency={store.currency} busy={busyAction} act={act} superadmin={me.role === "superadmin"} />}
         {tab === "types" && <Types types={types} busy={busyAction} act={act} />}
         {tab === "homepage" && <Homepage sections={sections} busy={busyAction} act={act} slug={store.slug} />}
@@ -485,9 +487,12 @@ function Homepage({ sections, busy, act, slug }: {
 }
 
 // ---------------------------------------------------------------- Orders
-function Orders({ orders, busy, act, focus, slug, currency }: { orders: Order[]; busy: string; act: Act; focus?: string; slug: string; currency: string }) {
+function Orders({ orders, sales, products, busy, act, focus, slug, currency }: {
+  orders: Order[]; sales: Sales; products: AdminProduct[]; busy: string; act: Act; focus?: string; slug: string; currency: string;
+}) {
   const focused = focus ? orders.find((o) => o.ref === focus) : undefined;
   const [filter, setFilter] = useState<"pending" | "all">(focused && focused.status !== "pending" ? "all" : "pending");
+  const [recording, setRecording] = useState(false);
   const shown = filter === "pending" ? orders.filter((o) => o.status === "pending") : orders;
   const fmt = (n: number) => `${currency}${n.toLocaleString("en-GH")}`;
 
@@ -505,7 +510,29 @@ function Orders({ orders, busy, act, focus, slug, currency }: { orders: Order[];
           <button type="button" aria-pressed={filter === "all"} onClick={() => setFilter("all")}>All</button>
         </div>
       </div>
-      <p className="muted">Orders from the website and from chat. Confirming tells the customer on WhatsApp; stock doesn&apos;t change automatically.</p>
+      <div className="sales-strip" aria-label="Sales">
+        <div className="sales-stat is-main">
+          <span className="sales-label">Sales this month</span>
+          <strong>{fmt(sales.monthTotal)}</strong>
+          <span className="muted small">{sales.monthCount} confirmed order{sales.monthCount === 1 ? "" : "s"}</span>
+        </div>
+        <div className="sales-stat">
+          <span className="sales-label">Waiting to confirm</span>
+          <strong>{fmt(sales.waitingTotal)}</strong>
+          <span className="muted small">{sales.waitingCount} order{sales.waitingCount === 1 ? "" : "s"}</span>
+        </div>
+        <div className="sales-stat">
+          <span className="sales-label">All-time sales</span>
+          <strong>{fmt(sales.allTotal)}</strong>
+          <span className="muted small">{sales.allCount} order{sales.allCount === 1 ? "" : "s"}</span>
+        </div>
+      </div>
+      {recording ? (
+        <RecordSale products={products} currency={currency} busy={busy} act={act} onDone={() => { setRecording(false); setFilter("all"); }} />
+      ) : (
+        <button type="button" className="btn btn-ink record-open" onClick={() => setRecording(true)}>＋ Record a WhatsApp or shop sale</button>
+      )}
+      <p className="muted">Website orders arrive here by themselves. Sold something in a WhatsApp chat or at the shop? Record it so it counts in your sales. Only confirmed orders count.</p>
       {focus && !focused && <p className="form-error">Order {focus} wasn&apos;t found in this store.</p>}
       {shown.length ? (
         <ul className="order-list">
@@ -556,6 +583,158 @@ function Orders({ orders, busy, act, focus, slug, currency }: { orders: Order[];
         <div className="empty"><p className="empty-title">{filter === "pending" ? "No new orders" : "No orders yet"}</p><p>New orders from the website show up here and on your WhatsApp.</p></div>
       )}
     </section>
+  );
+}
+
+type SaleLine = { productId: string; variantId: string; size: string; qty: number; price: string };
+
+/** Records a sale agreed outside the website so it shows in Orders and the totals. */
+function RecordSale({ products, currency, busy, act, onDone }: { products: AdminProduct[]; currency: string; busy: string; act: Act; onDone: () => void }) {
+  const live = useMemo(() => products.filter((p) => p.visible), [products]);
+  const [q, setQ] = useState("");
+  const [lines, setLines] = useState<SaleLine[]>([]);
+  const [form, setForm] = useState({ name: "", phone: "", source: "whatsapp" as "whatsapp" | "shop", fulfilment: "pickup" as "pickup" | "delivery", area: "", note: "", confirmed: true });
+  const [error, setError] = useState("");
+  const byId = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
+  const fmt = (n: number) => `${currency}${n.toLocaleString("en-GH")}`;
+  const hits = q.trim().length < 2 ? [] : live.filter((p) => `${p.name} ${p.color} ${p.category}`.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 6);
+  const total = lines.reduce((n, l) => n + (Number(l.price) || 0) * l.qty, 0);
+
+  function add(p: AdminProduct) {
+    const v = p.edit.variants[0];
+    setLines((ls) => [...ls, { productId: p.id, variantId: v?.id ?? "v1", size: p.edit.sizes.length === 1 ? p.edit.sizes[0] : "", qty: 1, price: String(p.price) }]);
+    setQ("");
+    setError("");
+  }
+  const patch = (k: number, x: Partial<SaleLine>) => setLines((ls) => ls.map((l, i) => (i === k ? { ...l, ...x } : l)));
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    if (!lines.length) return setError("Search for the item you sold and tap it to add it.");
+    const missing = lines.find((l) => (byId.get(l.productId)?.edit.sizes.length ?? 0) > 0 && !l.size);
+    if (missing) return setError(`Pick a size for ${byId.get(missing.productId)?.name}.`);
+    if (lines.some((l) => !(Number(l.price) >= 0) || l.price.trim() === "")) return setError("Enter the price you sold each item for.");
+    setError("");
+    const r = await act({ type: "order_add", lines, ...form }, "record-sale");
+    if (r.ok) onDone();
+  }
+
+  return (
+    <form className="record-sale card" onSubmit={save} aria-label="Record a sale">
+      <div className="record-head">
+        <h2>Record a sale</h2>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={onDone}>Cancel</button>
+      </div>
+
+      <label className="ed-field">
+        <span>Item sold</span>
+        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search e.g. Samba, hoodie…" autoFocus />
+      </label>
+      {hits.length > 0 && (
+        <ul className="record-hits">
+          {hits.map((p) => (
+            <li key={p.id}>
+              <button type="button" onClick={() => add(p)}>
+                <span className="order-line-thumb">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  {p.image ? <img src={p.image.url} alt="" loading="lazy" /> : <span aria-hidden="true">👟</span>}
+                </span>
+                <span className="order-line-info"><strong>{p.name}</strong><span className="muted">{fmt(p.price)}</span></span>
+                <span className="record-add" aria-hidden="true">＋</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {q.trim().length >= 2 && !hits.length && <p className="muted small">No item matches “{q}”.</p>}
+
+      {lines.length > 0 && (
+        <ul className="record-lines">
+          {lines.map((l, k) => {
+            const p = byId.get(l.productId);
+            if (!p) return null;
+            const v = p.edit.variants.find((x) => x.id === l.variantId) ?? p.edit.variants[0];
+            const thumb = p.colors.find((c) => c.id === l.variantId)?.thumb ?? p.image?.url ?? null;
+            return (
+              <li key={k} className="record-line">
+                <div className="record-line-top">
+                  <span className="order-line-thumb">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    {thumb ? <img src={thumb} alt="" /> : <span aria-hidden="true">👟</span>}
+                  </span>
+                  <strong>{p.name}</strong>
+                  <button type="button" className="btn-quiet-danger" onClick={() => setLines((ls) => ls.filter((_, i) => i !== k))} aria-label={`Remove ${p.name}`}>Remove</button>
+                </div>
+                <div className="record-line-fields">
+                  {p.edit.variants.length > 1 && (
+                    <label className="ed-field"><span>Colour</span>
+                      <select value={l.variantId} onChange={(e) => patch(k, { variantId: e.target.value })}>
+                        {p.edit.variants.map((x) => <option key={x.id} value={x.id}>{x.color || "Original"}</option>)}
+                      </select>
+                    </label>
+                  )}
+                  {p.edit.sizes.length > 0 && (
+                    <label className="ed-field"><span>Size</span>
+                      <select value={l.size} onChange={(e) => patch(k, { size: e.target.value })}>
+                        <option value="">Pick…</option>
+                        {p.edit.sizes.map((z) => <option key={z} value={z}>{z}{v && v.sizes.length && !v.sizes.includes(z) ? " (not in stock)" : ""}</option>)}
+                      </select>
+                    </label>
+                  )}
+                  <label className="ed-field record-qty"><span>Qty</span>
+                    <input type="number" inputMode="numeric" min={1} max={20} value={l.qty} onChange={(e) => patch(k, { qty: Math.max(1, Math.min(20, Math.floor(Number(e.target.value) || 1))) })} />
+                  </label>
+                  <label className="ed-field"><span>Price each ({currency})</span>
+                    <input type="text" inputMode="decimal" value={l.price} onChange={(e) => patch(k, { price: e.target.value })} />
+                  </label>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      <div className="record-grid">
+        <label className="ed-field"><span>Customer name <em className="muted">(optional)</em></span>
+          <input value={form.name} maxLength={60} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+        </label>
+        <label className="ed-field"><span>WhatsApp number <em className="muted">(optional)</em></span>
+          <input type="tel" inputMode="tel" value={form.phone} maxLength={30} placeholder="024 123 4567" onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+        </label>
+      </div>
+      <div className="record-grid">
+        <div className="ed-field"><span>Sold on</span>
+          <div className="seg" role="group" aria-label="Sold on">
+            <button type="button" aria-pressed={form.source === "whatsapp"} onClick={() => setForm({ ...form, source: "whatsapp" })}>WhatsApp</button>
+            <button type="button" aria-pressed={form.source === "shop"} onClick={() => setForm({ ...form, source: "shop", fulfilment: "pickup" })}>In the shop</button>
+          </div>
+        </div>
+        <div className="ed-field"><span>Handover</span>
+          <div className="seg" role="group" aria-label="Handover">
+            <button type="button" aria-pressed={form.fulfilment === "pickup"} onClick={() => setForm({ ...form, fulfilment: "pickup" })}>Pickup</button>
+            <button type="button" aria-pressed={form.fulfilment === "delivery"} onClick={() => setForm({ ...form, fulfilment: "delivery" })}>Delivery</button>
+          </div>
+        </div>
+      </div>
+      {form.fulfilment === "delivery" && (
+        <label className="ed-field"><span>Delivery area</span>
+          <input value={form.area} maxLength={80} placeholder="e.g. East Legon" onChange={(e) => setForm({ ...form, area: e.target.value })} />
+        </label>
+      )}
+      <label className="ed-field"><span>Note <em className="muted">(optional)</em></span>
+        <input value={form.note} maxLength={300} placeholder="e.g. Paid with MoMo" onChange={(e) => setForm({ ...form, note: e.target.value })} />
+      </label>
+      <label className="record-check">
+        <input type="checkbox" checked={form.confirmed} onChange={(e) => setForm({ ...form, confirmed: e.target.checked })} />
+        <span>Already agreed — count it as a sale now</span>
+      </label>
+
+      {error && <p className="form-error" role="alert">{error}</p>}
+      <div className="record-foot">
+        <span>Total <strong>{fmt(total)}</strong></span>
+        <button type="submit" className="btn btn-accent" disabled={busy === "record-sale"}>{busy === "record-sale" ? "Saving…" : form.confirmed ? "Save sale" : "Save as new order"}</button>
+      </div>
+    </form>
   );
 }
 

@@ -2,17 +2,20 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { addToCart } from "@/lib/cart";
 import { BagIcon, ChatIcon } from "./StoreHeader";
 
 /**
  * Size picker + "Add to bag" (order on the site) + "Order on WhatsApp".
+ * "Order on WhatsApp" goes through the same checkout, so the order is saved (and counts
+ * in the shop's Orders and sales) before WhatsApp opens with it.
  * Sizes not in stock for this colour are shown crossed out. Buttons stay tappable:
  * without a size they explain what's missing instead of being silently disabled.
  * On phones a sticky bar keeps the price and the main button within thumb reach.
  */
 export default function OrderPanel({
-  slug, storeName, productId, productName, variantId, color, price, priceLabel, sizes, available, wa, productLink, image,
+  slug, storeName, productId, productName, variantId, color, price, priceLabel, sizes, available, wa, image,
 }: {
   slug: string; storeName: string; productId: string; productName: string; variantId: string; color: string;
   price: number; priceLabel: string; sizes: { size: string; available: boolean }[]; available: boolean;
@@ -26,14 +29,6 @@ export default function OrderPanel({
   const sizesRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const [showBar, setShowBar] = useState(false);
-  const withColour = variantId !== "default" ? `${productLink}${productLink.includes("?") ? "&" : "?"}c=${encodeURIComponent(variantId)}` : productLink;
-  const [link, setLink] = useState(withColour);
-
-  // Make the shared link absolute even if PUBLIC_SITE_URL isn't set.
-  useEffect(() => {
-    if (!/^https?:/.test(withColour)) setLink(new URL(withColour, window.location.origin).toString());
-  }, [withColour]);
-
   // Show the sticky bar only once the main buttons have scrolled out of view.
   useEffect(() => {
     const el = panelRef.current;
@@ -43,8 +38,7 @@ export default function OrderPanel({
     return () => io.disconnect();
   }, []);
 
-  const message = `Hi ${storeName}! I'd like to order:\n${productName}${color ? ` (${color})` : ""} — ${priceLabel}${size ? `\nSize: ${size}` : ""}\n${link}`;
-  const href = wa ? `https://wa.me/${wa}?text=${encodeURIComponent(message)}` : null;
+  const router = useRouter();
   const askHref = wa ? `https://wa.me/${wa}?text=${encodeURIComponent(`Hi ${storeName}! A question about ${productName}${color ? ` (${color})` : ""}: `)}` : null;
 
   /** Returns false (and points at the size picker) when a size is still needed. */
@@ -56,13 +50,19 @@ export default function OrderPanel({
     return false;
   }
 
-  function addBag() {
-    if (!sizeReady()) return;
+  function addBag(): boolean {
+    if (!sizeReady()) return false;
     addToCart(slug, {
       productId, variantId, size: size || (sizes[0]?.size ?? ""), qty: 1,
       name: productName, color, image, price, href: `/${slug}/p/${productId}${variantId !== "default" ? `?c=${encodeURIComponent(variantId)}` : ""}`,
     });
     setAdded(true);
+    return true;
+  }
+
+  /** Adds the item and goes to checkout in WhatsApp mode: details → order saved → WhatsApp opens. */
+  function orderOnWhatsApp() {
+    if (addBag()) router.push(`/${slug}/bag?via=whatsapp`);
   }
 
   const MainButton = ({ className = "" }: { className?: string }) =>
@@ -104,16 +104,10 @@ export default function OrderPanel({
 
       <div className="order-actions" ref={panelRef}>
         <MainButton />
-        {available && href && (
-          <a
-            className="btn btn-ghost btn-lg"
-            href={href}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={(e) => { if (!sizeReady()) e.preventDefault(); }}
-          >
+        {available && wa && (
+          <button type="button" className="btn btn-ghost btn-lg" onClick={orderOnWhatsApp}>
             <ChatIcon /> Order on WhatsApp
-          </a>
+          </button>
         )}
       </div>
       <p className="added-note" role="status" aria-live="polite">

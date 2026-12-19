@@ -91,3 +91,25 @@ export function orderMessage(opts: {
     opts.forOwner ? `Reply "confirm ${opts.ref}" or "cancel ${opts.ref}".` : "Please confirm my order. Thank you!",
   ].filter((x, i, a) => x !== "" || (a[i - 1] !== "" && i > 0)).join("\n").trim();
 }
+
+// ---------------------------------------------------------------- sales totals
+
+export type SalesSummary = { monthTotal: number; monthCount: number; allTotal: number; allCount: number; waitingTotal: number; waitingCount: number };
+
+/** Confirmed sales this month and overall, plus what's still waiting. Cancelled orders don't count. */
+export function salesSummary(
+  rows: { status: string; total: number | string | null; created_at: string; items?: unknown; product_id?: string | null; qty?: number; products?: { price?: number } | null }[],
+  monthStart: number,
+): SalesSummary {
+  const s: SalesSummary = { monthTotal: 0, monthCount: 0, allTotal: 0, allCount: 0, waitingTotal: 0, waitingCount: 0 };
+  for (const o of rows) {
+    const total = o.total != null ? Number(o.total) : orderItems(o).reduce((n, l) => n + l.price * l.qty, 0);
+    if (o.status === "confirmed") {
+      s.allTotal += total; s.allCount++;
+      if (new Date(o.created_at).getTime() >= monthStart) { s.monthTotal += total; s.monthCount++; }
+    } else if (o.status === "pending") {
+      s.waitingTotal += total; s.waitingCount++;
+    }
+  }
+  return s;
+}

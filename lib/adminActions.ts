@@ -10,7 +10,9 @@ import { setOrderStatus, updateProduct, updateTenant } from "./ownerTools";
 import { isSectionId, moveSection, normalizeSections, sectionLabel } from "./sections";
 import { cleanCategoryName, MAX_CATEGORIES, moveCategory, normalizeCategories } from "./categories";
 import { deleteProductForever, saveProduct } from "./productEditor";
-import { hhmm, text } from "./validate";
+import { hhmm, price as parsePrice, text } from "./validate";
+import { findVariant } from "./variants";
+import { newRef } from "./orders";
 import { normalizePhone } from "./phone";
 import { randomBytes } from "node:crypto";
 
@@ -19,7 +21,7 @@ type A = Record<string, unknown> & { type?: string };
 /** Which permission each action needs. Anything not listed is refused. */
 const NEEDS: Record<string, Permission> = {
   set_stock: "products", set_visible: "products", set_featured: "products", product_save: "products", product_delete_forever: "products",
-  order_status: "orders",
+  order_status: "orders", order_add: "orders",
   section_visible: "homepage", section_move: "homepage",
   type_add: "types", type_rename: "types", type_visible: "types", type_move: "types", type_delete: "types",
   settings_save: "settings", hours_save: "settings", undo: "settings",
@@ -90,6 +92,8 @@ export async function runAdminAction(s: AdminSession, a: A): Promise<{ message: 
       if (!data) throw new Error("Unknown order");
       return ok(await setOrderStatus(ctx, data, a.status));
     }
+    case "order_add":
+      return ok(await recordOrder(s, a));
 
     // ----- homepage -----
     case "section_visible":
@@ -267,4 +271,61 @@ export async function runAdminAction(s: AdminSession, a: A): Promise<{ message: 
     default:
       throw new Error("Unknown action");
   }
+}
+
+// ---------------------------------------------------------------- orders taken on WhatsApp or in the shop
+
+const MAX_RECORD_LINES = 20;
+
+/**
+ * Records a sale the shop agreed outside the website (a WhatsApp chat, the shop counter),
+ * so it counts in Orders and the sales totals. The owner may enter the agreed price.
+ * Logged as an insert, so "undo" deletes it again.
+ */
+async function recordOrder(s: AdminSession, a: A): Promise<string> {
+  const t = s.tenant;
+  const raw = Array.isArray(a.lines) ? a.lines.slice(0, MAX_RECORD_LINES + 1) : [];
+  if (!raw.length) throw new Error("Add at least one item.");
+  if (raw.length > MAX_RECORD_LINES) throw new Error(`At most ${MAX_RECORD_LINES} items per order.`);
+
+  const lines: { product_id: string; variant_id: string; name: string; color: string; size: string; qty: number; price: number }[] = [];
+  for (const it of raw as Record<string, unknown>[]) {
+    const p = await productById(s, it?.productId);
+    const v = findVariant(p, typeof it?.variantId === "string" ? it.variantId : "") ?? null;
+    if (!v) throw new Error(`${p.name}: pick a colour.`);
+    const size = text(it?.size, "Size", 12, false);
+    if ((p.sizes ?? []).length && !p.sizes.includes(size)) throw new Error(`${p.name}: pick a size.`);
+    const qty = Math.floor(Number(it?.qty));
+    if (!Number.isFinite(qty) || qty < 1 || qty > 20) throw new Error("Quantity must be between 1 and 20.");
+    const unit = parsePrice(it?.price);
+    lines.push({ product_id: p.id, variant_id: v.id, name: p.name, color: v.color, size, qty, price: unit });
+  }
+  const total = Math.round(lines.reduce((n, l) => n + l.price * l.qty, 0) * 100) / 100;
+
+  const inShop = a.source === "shop";
+  const name = text(a.name, "Customer name", 60, false) || (inShop ? "Shop customer" : "WhatsApp customer");
+  const phoneRaw = text(a.phone, "Phone", 30, false);
+  const phone = phoneRaw ? normalizePhone(phoneRaw) : "";
+  if (phone === null) throw new Error("Enter the customer's number like 024 123 4567, or leave it empty.");
+  const fulfilment = a.fulfilment === "delivery" ? "delivery" : "pickup";
+  const area = fulfilment === "delivery" ? text(a.area, "Area", 80, false) : "";
+  const note = text(a.note, "Note", 300, false);
+  const status = a.confirmed === false ? "pending" : "confirmed";
+
+  let row: Record<string, unknown> | null = null;
+  for (let attempt = 0; attempt < 4 && !row; attempt++) {
+    const first = lines[0];
+    const candidate = {
+      tenant_id: t.id, ref: newRef(), items: lines, total,
+      product_id: first.product_id, size: first.size, color: first.color, qty: Math.min(first.qty, 20),
+      customer_name: name, customer_phone: phone, channel: "whatsapp", fulfilment, delivery_area: area,
+      notes: [inShop ? "Sold in the shop" : "", note].filter(Boolean).join(" · "), status,
+    };
+    const { data, error } = await db().from("orders").insert(candidate).select("*").single();
+    if (!error) row = data;
+    else if (!/duplicate|unique/i.test(error.message)) throw new Error("Couldn't save the order.");
+  }
+  if (!row) throw new Error("Couldn't save the order. Try again.");
+  await logChange(t, s.actor, `Recorded order ${row.ref} (${inShop ? "shop" : "WhatsApp"})`, "orders", String(row.id), null, row);
+  return `Order ${row.ref} recorded${status === "confirmed" ? " as a sale" : ""}.`;
 }

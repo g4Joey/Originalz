@@ -51,6 +51,13 @@ function tzOffsetMinutes(): number {
 /** Today's weekday (0 = Sunday) in the business's time zone, not the server's. */
 export const businessWeekday = (now = Date.now()) => new Date(now + tzOffsetMinutes() * 60000).getUTCDay();
 
+/** Start of the current month in the business's time zone, as a UTC timestamp. */
+export function businessMonthStart(now = Date.now()): number {
+  const off = tzOffsetMinutes() * 60000;
+  const local = new Date(now + off);
+  return Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), 1) - off;
+}
+
 export function fmtTime(iso: string) {
   const local = new Date(new Date(iso).getTime() + tzOffsetMinutes() * 60000);
   return local.toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
