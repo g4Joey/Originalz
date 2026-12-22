@@ -10,12 +10,14 @@ import { toCard } from "@/lib/cards";
 import { normalizeSections, SECTION_DEFS } from "@/lib/sections";
 import { normalizeCategories } from "@/lib/categories";
 import { toEditor } from "@/lib/productEditor";
+import { aiReady, recentChat } from "@/lib/ai";
 import AdminApp from "@/components/admin/AdminApp";
 import { LogoMark } from "@/components/Logo";
 
 export const dynamic = "force-dynamic";
 
-export default async function AdminPage({ searchParams }: { searchParams: Promise<{ order?: string }> }) {
+export default async function AdminPage({ searchParams }: { searchParams: Promise<{ order?: string; tab?: string }> }) {
+  const startTab = String((await searchParams).tab ?? "");
   const focusOrder = String((await searchParams).order ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
   if (!process.env.SUPABASE_URL || !process.env.SESSION_SECRET) {
     return (
@@ -41,7 +43,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   const t = s.tenant;
   const isSuper = s.admin.role === "superadmin";
 
-  const [{ data: rows }, changes, { data: admins }, { data: orderRows }, { data: hourRows }, { data: numbers }, { data: stores }, { data: saleRows }] = await Promise.all([
+  const [{ data: rows }, changes, { data: admins }, { data: orderRows }, { data: hourRows }, { data: numbers }, { data: stores }, { data: saleRows }, chat] = await Promise.all([
     db().from("products").select("*").eq("tenant_id", t.id).order("created_at", { ascending: false }).limit(500),
     listChanges(t, 60),
     db().from("admins").select("id, name, email, phone, role, created_at").eq("tenant_id", t.id).order("created_at"),
@@ -53,6 +55,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
     can(s.admin, "orders")
       ? db().from("orders").select("status, total, created_at, items, product_id, qty, products(price)").eq("tenant_id", t.id).neq("status", "cancelled").limit(10000)
       : Promise.resolve({ data: [] }),
+    can(s.admin, "assistant") ? recentChat(t.id, s.actor) : Promise.resolve([]),
   ]);
 
 
@@ -109,6 +112,9 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
       orders={orders}
       sales={salesSummary((saleRows ?? []) as unknown as Parameters<typeof salesSummary>[0], businessMonthStart())}
       focusOrder={focusOrder}
+      startTab={startTab}
+      chat={chat}
+      aiReady={aiReady()}
       sections={normalizeSections(t.sections).map((x) => ({ ...x, ...SECTION_DEFS.find((d) => d.id === x.id)! }))}
       types={types}
       brands={[...new Set(list.map((p) => p.brand).filter(Boolean))]}
@@ -123,7 +129,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
         numbers: (numbers ?? []).map((n) => ({ phone: n.phone as string, name: (n.name as string) || "" })),
       } : null}
       stores={(stores ?? []) as { id: string; name: string; slug: string; status: string }[]}
-      changes={changes.map((c) => ({ ...c, who: names[c.actor_phone] ?? (c.actor_phone.startsWith("admin:") ? "Admin" : `+${c.actor_phone}`) }))}
+      changes={changes.map((c) => ({ ...c, who: names[c.actor_phone] ?? (c.actor_phone.startsWith("admin:") ? "Admin" : /^\d+$/.test(c.actor_phone) ? `+${c.actor_phone}` : c.actor_phone) }))}
     />
   );
 }

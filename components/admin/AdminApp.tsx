@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import ProductArt from "../ProductArt";
 import { LogoMark } from "../Logo";
+import Assistant from "./Assistant";
 import { blankProduct, ProductEditor, SettingsPanel, Switch, TeamPanel, Types } from "./Panels";
 import type { Act, ActResult, AdminProduct, EditorData, HourRow, Settings, Team, TypeRow } from "./types";
 
@@ -14,8 +15,7 @@ type OrderLine = { product_id: string; name: string; color: string; size: string
 type Order = { id: string; ref: string; lines: OrderLine[]; total: string; customer: string; phone: string; channel: string; fulfilment: string; notes: string; status: "pending" | "confirmed" | "cancelled"; created_at: string; notify: string };
 type Sales = { monthTotal: number; monthCount: number; allTotal: number; allCount: number; waitingTotal: number; waitingCount: number };
 type Toast = { id: number; text: string; undo?: boolean; error?: boolean };
-type ChatMsg = { role: "user" | "assistant"; text: string; photos?: string[]; failed?: boolean };
-type Pending = { key: string; preview: string; id?: number; error?: string };
+type ChatRow = { id: number; role: "user" | "assistant"; content: string; created_at: string };
 
 /** Each tab and the permission it needs ("" = everyone). */
 const TABS: { id: Tab; label: string; icon: string; need?: string; group: "Sell" | "Store" }[] = [
@@ -30,19 +30,22 @@ const TABS: { id: Tab; label: string; icon: string; need?: string; group: "Sell"
 ];
 
 /** Actions "undo" can reverse (team changes and permanent deletes can't be undone). */
-const UNDOABLE = new Set(["order_add", "set_stock", "set_visible", "set_featured", "product_save", "order_status", "section_visible", "section_move",
+const UNDOABLE = new Set(["order_add", "set_stock", "set_price", "set_visible", "set_featured", "product_save", "order_status", "section_visible", "section_move",
   "type_add", "type_rename", "type_visible", "type_move", "type_delete", "settings_save", "hours_save"]);
 const ROLE_NAME: Record<string, string> = { superadmin: "Platform admin", owner: "Owner", staff: "Staff" };
 
 const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
-export default function AdminApp({ store, me, products, orders, sales, focusOrder, sections, types, brands, settings, hours, team, stores, changes }: {
+export default function AdminApp({ store, me, products, orders, sales, focusOrder, startTab, chat, aiReady, sections, types, brands, settings, hours, team, stores, changes }: {
   store: { id: string; name: string; slug: string; status: string; currency: string };
   me: { id: string; name: string; role: string; perms: string[] };
   products: AdminProduct[];
   orders: Order[];
   sales: Sales;
   focusOrder?: string;
+  startTab?: string;
+  chat: ChatRow[];
+  aiReady: boolean;
   sections: Section[];
   types: TypeRow[];
   brands: string[];
@@ -54,7 +57,8 @@ export default function AdminApp({ store, me, products, orders, sales, focusOrde
 }) {
   const router = useRouter();
   const tabs = TABS.filter((t) => !t.need || me.perms.includes(t.need));
-  const [tab, setTab] = useState<Tab>(focusOrder && tabs.some((t) => t.id === "orders") ? "orders" : tabs[0]?.id ?? "activity");
+  const [tab, setTab] = useState<Tab>(focusOrder && tabs.some((t) => t.id === "orders") ? "orders" : tabs.find((t) => t.id === startTab)?.id ?? tabs[0]?.id ?? "activity");
+  const [editId, setEditId] = useState("");
   const canUndo = me.perms.includes("settings");
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [busyAction, setBusyAction] = useState("");
@@ -63,7 +67,23 @@ export default function AdminApp({ store, me, products, orders, sales, focusOrde
   // Phones: the first 4 tabs sit in the thumb zone; the rest go behind "More" (fewer choices, bigger targets).
   const hasMore = tabs.length > 5;
   const extraIds = new Set(hasMore ? tabs.slice(4).map((t) => t.id) : []);
-  const go = (t: Tab) => { setTab(t); setMoreOpen(false); window.scrollTo({ top: 0 }); };
+  // The tab is in the address, so refresh stays put and the phone's Back button goes to the last tab, not out of the admin.
+  const go = (t: Tab, edit = "") => {
+    setEditId(edit);
+    setMoreOpen(false);
+    if (t !== tab) window.history.pushState(null, "", `/admin?tab=${t}`);
+    setTab(t);
+    window.scrollTo({ top: 0 });
+  };
+  useEffect(() => {
+    const onBack = () => {
+      const want = new URLSearchParams(window.location.search).get("tab");
+      setEditId("");
+      setTab(tabs.find((t) => t.id === want)?.id ?? tabs[0]?.id ?? "activity");
+    };
+    window.addEventListener("popstate", onBack);
+    return () => window.removeEventListener("popstate", onBack);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!moreOpen) return;
@@ -175,11 +195,16 @@ export default function AdminApp({ store, me, products, orders, sales, focusOrde
         </div>
       )}
 
-      <main className="admin-main">
+      <main className={`admin-main${tab === "assistant" ? " is-chat" : ""}`}>
         {/* The assistant stays mounted so the conversation survives switching tabs. */}
-        {me.perms.includes("assistant") && <div hidden={tab !== "assistant"}><Assistant store={store} onChanged={() => router.refresh()} /></div>}
+        {me.perms.includes("assistant") && (
+          <div hidden={tab !== "assistant"}>
+            <Assistant store={store} me={me} products={products} orders={orders} changes={changes} sales={sales} history={chat} aiReady={aiReady}
+              busyAction={busyAction} act={act} onChanged={() => router.refresh()} onEdit={(id) => go("products", id)} onOpenOrders={() => go("orders")} />
+          </div>
+        )}
         {tab === "orders" && <Orders orders={orders} sales={sales} products={products} busy={busyAction} act={act} focus={focusOrder} slug={store.slug} currency={store.currency} />}
-        {tab === "products" && <Products products={products} types={types} brands={brands} currency={store.currency} busy={busyAction} act={act} superadmin={me.role === "superadmin"} />}
+        {tab === "products" && <Products key={editId} startId={editId} products={products} types={types} brands={brands} currency={store.currency} busy={busyAction} act={act} superadmin={me.role === "superadmin"} />}
         {tab === "types" && <Types types={types} busy={busyAction} act={act} />}
         {tab === "homepage" && <Homepage sections={sections} busy={busyAction} act={act} slug={store.slug} />}
         {tab === "settings" && <SettingsPanel settings={settings} hours={hours} act={act} />}
@@ -200,164 +225,33 @@ export default function AdminApp({ store, me, products, orders, sales, focusOrde
   );
 }
 
-// ---------------------------------------------------------------- Assistant
-/** Tap-to-fill examples: recognising an example is quicker than remembering what to type. */
-const SUGGESTIONS = ["Samba OG is sold out", "Put the Gazelle on sale for 1200", "What's sold out right now?", "Hide the Kids section"];
-
-function Assistant({ store, onChanged }: { store: { name: string }; onChanged: () => void }) {
-  const [msgs, setMsgs] = useState<ChatMsg[]>([
-    { role: "assistant", text: `Hi! Send me photos of an item with its name, sizes and price, and I'll put it on the ${store.name} site. You can also say things like "Samba is sold out" or "put the Gazelle on sale for 1200". Type "help" for more.` },
-  ]);
-  const [input, setInput] = useState("");
-  const [pending, setPending] = useState<Pending[]>([]);
-  const [busy, setBusy] = useState(false);
-  const fileRef = useRef<HTMLInputElement>(null);
-  const end = useRef<HTMLDivElement>(null);
-
-  useEffect(() => { end.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }, [msgs, busy]);
-  useEffect(() => () => pending.forEach((p) => URL.revokeObjectURL(p.preview)), []); // eslint-disable-line react-hooks/exhaustive-deps
-
-  async function addFiles(files: FileList | null) {
-    if (!files) return;
-    const list = Array.from(files).slice(0, 6 - pending.length);
-    for (const file of list) {
-      const key = `${file.name}-${file.size}-${Math.random()}`;
-      const preview = URL.createObjectURL(file);
-      if (!/^image\/(jpeg|png|webp)$/.test(file.type)) {
-        setPending((p) => [...p, { key, preview, error: "Use JPG, PNG or WEBP" }]);
-        continue;
-      }
-      if (file.size > 8 * 1024 * 1024) {
-        setPending((p) => [...p, { key, preview, error: "Max 8 MB" }]);
-        continue;
-      }
-      setPending((p) => [...p, { key, preview }]);
-      const fd = new FormData();
-      fd.append("photo", file);
-      try {
-        const res = await fetch("/api/admin/upload", { method: "POST", body: fd });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || "Upload failed");
-        setPending((p) => p.map((x) => (x.key === key ? { ...x, id: data.id } : x)));
-      } catch (e) {
-        setPending((p) => p.map((x) => (x.key === key ? { ...x, error: e instanceof Error ? e.message : "Upload failed" } : x)));
-      }
-    }
-    if (fileRef.current) fileRef.current.value = "";
-  }
-
-  const uploading = pending.some((p) => !p.id && !p.error);
-  const fresh = msgs.length === 1 && !busy;
-  const ready = pending.filter((p) => p.id);
-
-  async function send(text: string, retryIndex?: number) {
-    const t = text.trim().slice(0, 1000);
-    if ((!t && !ready.length) || busy || uploading) return;
-    const uploadIds = retryIndex === undefined ? ready.map((p) => p.id) : [];
-    const photos = retryIndex === undefined ? ready.map((p) => p.preview) : [];
-    if (retryIndex === undefined) {
-      setMsgs((m) => [...m, { role: "user", text: t, photos }]);
-      setInput("");
-      setPending([]);
-    } else {
-      setMsgs((m) => m.map((x, k) => (k === retryIndex ? { ...x, failed: false } : x)));
-    }
-    setBusy(true);
-    try {
-      const res = await fetch("/api/admin/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message: t, uploadIds }) });
-      const data = await res.json().catch(() => ({}));
-      if (res.status === 401) return window.location.assign("/admin/login");
-      if (!res.ok) throw new Error(data.error || "Failed");
-      setMsgs((m) => [...m, { role: "assistant", text: data.reply }]);
-      if (data.changed) onChanged();
-    } catch {
-      setMsgs((m) => {
-        const idx = retryIndex ?? m.length - 1;
-        return m.map((x, k) => (k === idx ? { ...x, failed: true } : x));
-      });
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <section className="assistant" aria-label="Store assistant">
-      <div className="assistant-log" aria-live="polite">
-        {msgs.map((m, k) => (
-          <div key={k} className={`bubble ${m.role}${m.failed ? " is-failed" : ""}`}>
-            {m.photos && m.photos.length > 0 && (
-              <div className="bubble-photos">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                {m.photos.map((src) => <img key={src} src={src} alt="Photo you sent" />)}
-              </div>
-            )}
-            {m.text}
-            {m.failed && <button type="button" className="retry" onClick={() => send(m.text, k)}>Couldn&apos;t send · Tap to retry</button>}
-          </div>
-        ))}
-        {fresh && (
-          <div className="suggest" aria-label="Try saying">
-            {SUGGESTIONS.map((x) => (
-              <button key={x} type="button" className="chip" onClick={() => { setInput(x); document.getElementById("admin-msg")?.focus(); }}>{x}</button>
-            ))}
-          </div>
-        )}
-        {busy && <div className="bubble assistant typing" aria-label="Assistant is working"><i /><i /><i /></div>}
-        <div ref={end} />
-      </div>
-
-      <form className="composer" onSubmit={(e) => { e.preventDefault(); void send(input); }}>
-        {pending.length > 0 && (
-          <div className="pending">
-            {pending.map((p) => (
-              <figure key={p.key} className={`pending-item${p.error ? " is-error" : p.id ? " is-done" : " is-loading"}`}>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={p.preview} alt="Photo to send" />
-                <figcaption>{p.error ?? (p.id ? "Ready" : "Uploading…")}</figcaption>
-                <button type="button" aria-label="Remove photo" onClick={() => setPending((x) => x.filter((y) => y.key !== p.key))}>✕</button>
-              </figure>
-            ))}
-          </div>
-        )}
-        <div className="composer-row">
-          <input ref={fileRef} id="photo-input" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onChange={(e) => addFiles(e.target.files)} />
-          <label htmlFor="photo-input" className="icon-btn icon-btn-lg" aria-label="Add photos" title="Add photos">
-            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 8a2 2 0 0 1 2-2h2l1.5-2h5L16 6h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z" fill="none" stroke="currentColor" strokeWidth="1.8" /><circle cx="12" cy="12.5" r="3.5" fill="none" stroke="currentColor" strokeWidth="1.8" /></svg>
-          </label>
-          <label className="sr-only" htmlFor="admin-msg">Message</label>
-          <textarea
-            id="admin-msg"
-            rows={1}
-            value={input}
-            maxLength={1000}
-            placeholder={ready.length ? "Name, sizes, price… e.g. Samba OG, 40-45, 1450, original" : "Message your assistant…"}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(input); } }}
-          />
-          <button type="submit" className="btn btn-accent send-btn" disabled={busy || uploading || (!input.trim() && !ready.length)}>
-            {uploading ? "Uploading…" : "Send"}
-          </button>
-        </div>
-      </form>
-    </section>
-  );
-}
-
 // ---------------------------------------------------------------- Products
-function Products({ products, types, brands, currency, busy, act, superadmin }: {
-  products: AdminProduct[]; types: TypeRow[]; brands: string[]; currency: string; busy: string; act: Act; superadmin: boolean;
+type ProductFilter = "all" | "soldout" | "nosizes" | "sale";
+const FILTERS: { id: ProductFilter; label: string; test: (p: AdminProduct) => boolean }[] = [
+  { id: "all", label: "All", test: () => true },
+  { id: "soldout", label: "Sold out", test: (p) => !p.inStock },
+  { id: "nosizes", label: "No sizes set", test: (p) => !p.edit.sizes.length },
+  { id: "sale", label: "On sale", test: (p) => p.wasPrice != null },
+];
+
+function Products({ startId, products, types, brands, currency, busy, act, superadmin }: {
+  startId?: string; products: AdminProduct[]; types: TypeRow[]; brands: string[]; currency: string; busy: string; act: Act; superadmin: boolean;
 }) {
   const [q, setQ] = useState("");
   const [view, setView] = useState<"shop" | "removed">("shop");
-  const [editing, setEditing] = useState<EditorData | null>(null);
+  const [editing, setEditing] = useState<EditorData | null>(() => products.find((p) => p.id === startId)?.edit ?? null);
+  const [filter, setFilter] = useState<ProductFilter>("all");
+  const [type, setType] = useState("");
   const [deleting, setDeleting] = useState<{ id: string; name: string; typed: string } | null>(null);
   const removed = products.filter((p) => !p.visible).length;
   const shown = useMemo(() => {
     const n = q.trim().toLowerCase();
     return products
       .filter((p) => (view === "shop" ? p.visible : !p.visible))
+      .filter((p) => FILTERS.find((f) => f.id === filter)!.test(p) && (!type || p.category === type))
       .filter((p) => !n || `${p.name} ${p.category} ${p.color} ${p.edit.variants.map((v) => `${v.color} ${v.code}`).join(" ")}`.toLowerCase().includes(n));
-  }, [products, q, view]);
+  }, [products, q, view, filter, type]);
+  const inView = products.filter((p) => (view === "shop" ? p.visible : !p.visible) && (!type || p.category === type));
 
   if (editing) {
     return <ProductEditor key={editing.id ?? "new"} initial={editing} types={types} brands={brands} currency={currency} act={act}
@@ -378,6 +272,18 @@ function Products({ products, types, brands, currency, busy, act, superadmin }: 
         <label className="field field-search">
           <span className="sr-only">Search products</span>
           <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, colour, code…" />
+        </label>
+      </div>
+
+      <div className="admin-filters" role="group" aria-label="Filter products">
+        {FILTERS.map((f) => (
+          <button key={f.id} type="button" aria-pressed={filter === f.id} onClick={() => setFilter(f.id)}>{f.label} <span>{inView.filter(f.test).length}</span></button>
+        ))}
+        <label><span className="sr-only">Product type</span>
+          <select value={type} onChange={(e) => setType(e.target.value)}>
+            <option value="">All types</option>
+            {types.filter((t) => t.count > 0).map((t) => <option key={t.name} value={t.name}>{t.name}</option>)}
+          </select>
         </label>
       </div>
 
@@ -449,7 +355,7 @@ function Products({ products, types, brands, currency, busy, act, superadmin }: 
         </ul>
       )}
       {products.length > 0 && !shown.length && (
-        <p className="muted">{q ? `Nothing matches “${q}”.` : view === "removed" ? "Nothing removed. Removed items stay here so you can put them back." : "Everything is removed."}</p>
+        <p className="muted">{q ? `Nothing matches “${q}”.` : filter !== "all" || type ? "Nothing here with that filter." : view === "removed" ? "Nothing removed. Removed items stay here so you can put them back." : "Everything is removed."}</p>
       )}
     </section>
   );
@@ -744,37 +650,50 @@ function RecordSale({ products, currency, busy, act, onDone }: { products: Admin
 }
 
 // ---------------------------------------------------------------- Activity
+const dayOf = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
+const clock = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+
 function Activity({ changes, busy, act, canUndo }: { changes: Change[]; busy: string; act: Act; canUndo: boolean }) {
+  const next = changes.find((c) => !c.undone);
+  const days: { day: string; rows: Change[] }[] = [];
+  for (const c of changes) {
+    const day = dayOf(c.created_at);
+    if (days[days.length - 1]?.day !== day) days.push({ day, rows: [] });
+    days[days.length - 1].rows.push(c);
+  }
   return (
     <section aria-label="Activity">
       <div className="admin-head">
         <h1>Activity</h1>
       </div>
       <p className="muted">Every change to the store, newest first, from WhatsApp and from this panel.</p>
-      {changes.length ? (
-        <ul className="activity">
-          {changes.map((c) => (
-            <li key={c.id} className={c.undone ? "is-undone" : ""}>
-              <span className="activity-dot" aria-hidden="true" />
-              <div>
-                <strong>{c.action}</strong>
-                <span className="muted">{c.who} · {when(c.created_at)}{c.undone ? " · undone" : ""}</span>
-              </div>
-            </li>
-          ))}
-        </ul>
-      ) : (
+      {canUndo && next && (
+        <div className="undo-card">
+          <div>
+            <strong>Latest: {next.action}</strong>
+            <p className="muted">Undo reverses the latest change. Press again to go further back.</p>
+          </div>
+          <button type="button" className="btn btn-ink" disabled={busy === "undo"} onClick={() => act({ type: "undo" }, "undo")}>{busy === "undo" ? "Undoing…" : "Undo latest"}</button>
+        </div>
+      )}
+      {changes.length ? days.map((d) => (
+        <Fragment key={d.day}>
+          <h2 className="activity-day">{d.day}</h2>
+          <ul className="activity">
+            {d.rows.map((c) => (
+              <li key={c.id} className={c.undone ? "is-undone" : ""}>
+                <span className="activity-dot" aria-hidden="true" />
+                <div>
+                  <strong>{c.action}</strong>
+                  <span className="muted">{c.who} · {clock(c.created_at)}{c.undone ? " · undone" : ""}</span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </Fragment>
+      )) : (
         <div className="empty"><p className="empty-title">No changes yet</p><p>Changes made by chat or here will show up in this list.</p></div>
       )}
-      {canUndo && <div className="undo-card">
-        <div>
-          <strong>Undo the latest change</strong>
-          <p className="muted">Reverses the most recent change that hasn&apos;t been undone. Press again to go further back.</p>
-        </div>
-        <button type="button" className="btn btn-ink" disabled={busy === "undo" || !changes.some((c) => !c.undone)} onClick={() => act({ type: "undo" }, "undo")}>
-          ↩ Undo latest
-        </button>
-      </div>}
     </section>
   );
 }

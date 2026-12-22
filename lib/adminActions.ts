@@ -3,7 +3,7 @@
  * validated input, every store change logged with before/after (so "undo" works),
  * and each action checks the admin's role first.
  */
-import { db, digits, safeColor, type Hours, type Product, type Tenant } from "./db";
+import { db, digits, money, safeColor, type Hours, type Product, type Tenant } from "./db";
 import { can, hashPassword, normalizeEmail, type AdminSession, type Permission, type Role } from "./auth";
 import { logChange, refreshSite, undoLast } from "./changes";
 import { setOrderStatus, updateProduct, updateTenant } from "./ownerTools";
@@ -20,7 +20,7 @@ type A = Record<string, unknown> & { type?: string };
 
 /** Which permission each action needs. Anything not listed is refused. */
 const NEEDS: Record<string, Permission> = {
-  set_stock: "products", set_visible: "products", set_featured: "products", product_save: "products", product_delete_forever: "products",
+  set_stock: "products", set_price: "products", set_visible: "products", set_featured: "products", product_save: "products", product_delete_forever: "products",
   order_status: "orders", order_add: "orders",
   section_visible: "homepage", section_move: "homepage",
   type_add: "types", type_rename: "types", type_visible: "types", type_move: "types", type_delete: "types",
@@ -61,6 +61,17 @@ export async function runAdminAction(s: AdminSession, a: A): Promise<{ message: 
       const inStock = Boolean(a.inStock);
       await updateProduct(ctx, p, { in_stock: inStock }, `${p.name} ${inStock ? "back in stock" : "sold out"}`);
       return ok(`${p.name} is now ${inStock ? "in stock" : "sold out"}.`);
+    }
+    case "set_price": {
+      const p = await productById(s, a.productId);
+      const now = parsePrice(a.price);
+      if (!(now > 0)) throw new Error("Enter the new price.");
+      const was = a.wasPrice == null || a.wasPrice === "" ? null : parsePrice(a.wasPrice);
+      if (was !== null && was <= now) throw new Error(`A sale price must be lower than the old price (${money(was)}).`);
+      if (now === Number(p.price) && was === (p.compare_at_price == null ? null : Number(p.compare_at_price))) return ok("Nothing changed.");
+      await updateProduct(ctx, p, { price: now, compare_at_price: was },
+        was !== null ? `${p.name} on sale: ${money(was)} → ${money(now)}` : `${p.name} price: ${money(Number(p.price))} → ${money(now)}`);
+      return ok(was !== null ? `${p.name} is on sale for ${money(now)} (was ${money(was)}).` : `${p.name} is now ${money(now)}.`);
     }
     case "set_visible": {
       const p = await productById(s, a.productId);

@@ -428,13 +428,13 @@ export function TeamPanel({ team, meId, busy, act }: { team: Team; meId: string;
           if (r.ok && r.data?.password) { setSecret({ who: form.name, email: String(r.data.email ?? form.email), password: String(r.data.password) }); setForm({ name: "", email: "", phone: "", role: "staff" }); }
         }}>
           <span className="ed-label">Add someone</span>
-          <input aria-label="Name" placeholder="Name" value={form.name} maxLength={60} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
-          <input aria-label="Email" placeholder="Email" type="email" value={form.email} maxLength={200} onChange={(e) => setForm({ ...form, email: e.target.value })} required />
-          <input aria-label="WhatsApp number (optional)" placeholder="WhatsApp (optional)" inputMode="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
-          <select aria-label="Role" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
+          <label className="ed-field"><span>Name</span><input value={form.name} maxLength={60} onChange={(e) => setForm({ ...form, name: e.target.value })} required /></label>
+          <label className="ed-field"><span>Email</span><input placeholder="name@example.com" type="email" value={form.email} maxLength={200} onChange={(e) => setForm({ ...form, email: e.target.value })} required /></label>
+          <label className="ed-field"><span>WhatsApp number <em>(optional)</em></span><input placeholder="024 123 4567" inputMode="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></label>
+          <label className="ed-field"><span>What they can do</span><select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
             <option value="staff">Staff: products and orders</option>
             <option value="owner">Owner: everything</option>
-          </select>
+          </select></label>
           <button type="submit" className="btn btn-accent btn-sm" disabled={!form.name.trim() || !form.email.trim() || busy === "admin_add"}>Add login</button>
         </form>
       </div>
@@ -455,8 +455,8 @@ export function TeamPanel({ team, meId, busy, act }: { team: Team; meId: string;
         </ul>
         <form className="team-add ed-wide" onSubmit={async (e) => { e.preventDefault(); const r = await act({ type: "number_add", ...num }, "number_add"); if (r.ok) setNum({ phone: "", name: "" }); }}>
           <span className="ed-label">Add a number</span>
-          <input aria-label="WhatsApp number" placeholder="e.g. 024 123 4567" inputMode="tel" value={num.phone} onChange={(e) => setNum({ ...num, phone: e.target.value })} required />
-          <input aria-label="Whose number" placeholder="Name (optional)" value={num.name} maxLength={60} onChange={(e) => setNum({ ...num, name: e.target.value })} />
+          <label className="ed-field"><span>WhatsApp number</span><input placeholder="e.g. 024 123 4567" inputMode="tel" value={num.phone} onChange={(e) => setNum({ ...num, phone: e.target.value })} required /></label>
+          <label className="ed-field"><span>Name <em>(optional)</em></span><input value={num.name} maxLength={60} onChange={(e) => setNum({ ...num, name: e.target.value })} /></label>
           <button type="submit" className="btn btn-accent btn-sm" disabled={!num.phone.trim() || busy === "number_add"}>Add number</button>
         </form>
       </div>
