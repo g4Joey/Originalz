@@ -1,7 +1,7 @@
 // Adds catalogue items (lib/officialCatalog.ts) that the live Originalz store doesn't have yet, matched by name.
 // Run: node --env-file=.env.local scripts/add-catalog-items.mjs [--dry]
 import { createClient } from "@supabase/supabase-js";
-import { IMG_BASE, RAW_PRODUCTS, officialLinkFor } from "../lib/officialCatalog.ts";
+import { RAW_PRODUCTS, officialLinkFor, officialVariants, splitSizes } from "../lib/officialCatalog.ts";
 
 const dry = process.argv.includes("--dry");
 const db = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
@@ -11,12 +11,9 @@ const { data: have, error: he } = await db.from("products").select("name").eq("t
 if (he) throw he;
 const names = new Set(have.map((p) => p.name.toLowerCase()));
 const rows = RAW_PRODUCTS.map((r, k) => ({ r, k })).filter(({ r }) => !names.has(r.name.toLowerCase())).map(({ r, k }) => {
-  const sizes = r.sizes.split(",");
-  const variants = r.v.map((line) => {
-    const [code, color, imgs] = line.split("|");
-    return { id: code, code, color, images: imgs.split(" ").map((p) => ({ url: IMG_BASE + p, official: true })), sizes, in_stock: true };
-  });
-  const link = officialLinkFor(variants[0].code, r.v[0].split("|")[2].split(" ")[0], r.uk);
+  const sizes = splitSizes(r.sizes);
+  const variants = officialVariants(r);
+  const link = officialLinkFor(variants[0].code, r.v[0].split("|")[2].split(" ")[0], r.site);
   return {
     tenant_id: t.id, name: r.name, brand: "adidas", category: r.cat, audience: r.aud, price: r.price, compare_at_price: r.was,
     color: variants[0].color, sizes, description: r.desc, featured: Boolean(r.featured), variants, in_stock: true,

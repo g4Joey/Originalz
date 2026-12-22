@@ -6,7 +6,7 @@ export type ArtKind =
 
 /** Suggested categories, in the order they appear on the site. Others are allowed and go last. */
 export const CATEGORY_ORDER = [
-  "Sneakers", "Running", "Slides", "Football boots", "Tracksuits", "Jackets", "Hoodies",
+  "Sneakers", "Running", "Basketball", "Slides", "Football boots", "Tracksuits", "Jackets", "Hoodies",
   "T-shirts", "Jerseys", "Pants", "Shorts", "Caps", "Bags", "Socks",
 ];
 

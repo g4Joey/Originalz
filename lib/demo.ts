@@ -5,8 +5,7 @@
  * Real adidas colourways and official images (lib/officialCatalog.ts); prices are placeholders.
  */
 import type { Hours, Product, Tenant } from "./db";
-import { IMG_BASE, RAW_PRODUCTS, officialLinkFor } from "./officialCatalog";
-import type { Variant } from "./variants";
+import { RAW_PRODUCTS, officialLinkFor, officialVariants, splitSizes } from "./officialCatalog";
 
 export const demoEnabled = () => !process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY;
 
@@ -34,28 +33,10 @@ export const DEMO_TENANT: Tenant = {
   status: "active",
 };
 
-// Demo stock: a few sizes missing per colour, and some colours sold out, so those states show.
-const SOLD_OUT_VARIANTS = new Set(["JP8726", "HQ5668"]);
-const SOLD_OUT_PRODUCTS = new Set(["Trefoil Cushion Socks (3 pairs)"]);
-
-function demoVariants(sizes: string[], lines: string[], k: number): Variant[] {
-  return lines.map((line, j) => {
-    const [code, color, imgs] = line.split("|");
-    return {
-      id: code,
-      code,
-      color,
-      images: imgs.split(" ").map((path) => ({ url: IMG_BASE + path, official: true })),
-      sizes: sizes.length > 2 ? sizes.filter((_, n) => (n * 7 + j * 3 + k) % 5 !== 0) : sizes,
-      in_stock: !SOLD_OUT_VARIANTS.has(code),
-    };
-  });
-}
-
 export const DEMO_PRODUCTS: Product[] = RAW_PRODUCTS.map((r, k) => {
-  const sizes = r.sizes.split(",");
-  const variants = demoVariants(sizes, r.v, k);
-  const link = officialLinkFor(variants[0].code, variants[0].images[0]?.url ?? "", r.uk);
+  const sizes = splitSizes(r.sizes);
+  const variants = officialVariants(r);
+  const link = officialLinkFor(variants[0].code, variants[0].images[0]?.url ?? "", r.site);
   return {
     id: `00000000-0000-4000-9000-${String(k + 1).padStart(12, "0")}`,
     tenant_id: TENANT_ID,
@@ -76,7 +57,7 @@ export const DEMO_PRODUCTS: Product[] = RAW_PRODUCTS.map((r, k) => {
     official_image_url: null,
     official_product_url: link.url,
     official_source: link.source,
-    in_stock: !SOLD_OUT_PRODUCTS.has(r.name),
+    in_stock: true,
     visible: true,
     sort: 0,
     created_at: new Date(Date.UTC(2026, 11, 18) - k * 36e5).toISOString(),
