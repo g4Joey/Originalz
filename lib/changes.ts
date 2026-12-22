@@ -2,8 +2,13 @@ import { revalidatePath } from "next/cache";
 import { db, type Tenant } from "./db";
 import { notifyDevelopers } from "./notify";
 
-export function refreshSite(t: Tenant) {
-  revalidatePath(`/${t.slug}`, "layout"); // store page + all product pages
+/**
+ * Refresh the cached storefront: store page + all product pages.
+ * With "layout", Next only matches the route pattern: "/originalz" + "layout" refreshes nothing.
+ * This covers every store, which is cheap (pages rebuild on their next visit).
+ */
+export function refreshSite(_t: Tenant) {
+  revalidatePath("/[slug]", "layout");
 }
 
 /** Record every edit with a before/after snapshot so it can be undone. */

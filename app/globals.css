@@ -1240,3 +1240,14 @@ div.hero-slide { display: grid; place-items: center; }
 .activity-day { margin: 24px 0 4px; font-size: 0.95rem; }
 .activity-dot { background: var(--muted-light); box-shadow: none; }
 .activity { margin-bottom: 0; }
+
+/* ---------- pull to refresh (iPhone home-screen app) ---------- */
+.ptr {
+  position: fixed; left: 50%; top: calc(env(safe-area-inset-top) - 48px); z-index: 90; width: 44px; height: 44px;
+  display: grid; place-items: center; border-radius: 50%; pointer-events: none;
+  background: var(--white); color: var(--ink); box-shadow: var(--shadow-lift);
+}
+.ptr.is-ready { background: var(--ink); color: var(--white); }
+.ptr.is-loading svg { animation: ptr-spin 0.8s linear infinite; }
+@keyframes ptr-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .ptr.is-loading svg { animation: none; } }

@@ -3,6 +3,7 @@ import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { Archivo, Inter } from "next/font/google";
 import { Analytics } from "@vercel/analytics/next";
+import PullToRefresh from "@/components/PullToRefresh";
 
 const display = Archivo({ subsets: ["latin"], axes: ["wdth"], variable: "--font-display", display: "swap" });
 const body = Inter({ subsets: ["latin"], variable: "--font-body", display: "swap" });
@@ -20,6 +21,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <html lang="en" className={`${display.variable} ${body.variable}`} suppressHydrationWarning>
       <body>
         {children}
+        <PullToRefresh />
         {/* Cookie-free page views (no consent banner needed); only reports on Vercel. */}
         <Analytics />
       </body>
